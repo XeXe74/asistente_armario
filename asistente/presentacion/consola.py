@@ -1,7 +1,7 @@
-"""Salida por consola + voz. Provisional hasta tener la interfaz gráfica.
+"""Salida por consola + voz (python main.py --consola).
 
-TODO: ventana (OpenCV o Tkinter) con la imagen de la cámara, la prenda
-detectada con su confianza y la imagen de la prenda sugerida.
+La interfaz gráfica está en ventana.py; esta se mantiene para depurar y para
+equipos sin Tkinter.
 """
 
 from __future__ import annotations
@@ -24,8 +24,7 @@ class SalidaConsola:
         print(f"\nAsistente: {texto}", flush=True)
         if self._tts is not None:
             try:
-                self._tts.say(texto)
-                self._tts.runAndWait()
+                self._tts.decir(texto)
             except Exception as e:
                 log.warning("Fallo del TTS (%s); se desactiva la voz.", e)
                 self._tts = None

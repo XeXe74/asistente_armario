@@ -16,5 +16,6 @@ open_clip_torch==3.3.0
 
 # Voz (ASR local + LLM local)
 faster-whisper==1.2.1
+av==18.1.0               # la 19 rompe la lectura de ficheros de audio de faster-whisper 1.2.1
 sounddevice==0.5.6
 ollama==0.6.3

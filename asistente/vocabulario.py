@@ -75,7 +75,7 @@ SINONIMOS_COLOR: dict[str, str] = {
     "negra": "negro", "negros": "negro", "negras": "negro",
     "blanca": "blanco", "blancos": "blanco", "blancas": "blanco",
     "grises": "gris",
-    "crema": "beige", "caqui": "beige",
+    "crema": "beige", "caqui": "beige", "beis": "beige",
     "azul marino": "marino", "azul oscuro": "marino",
     "azules": "azul", "azul claro": "azul",
     "roja": "rojo", "rojos": "rojo", "rojas": "rojo", "granate": "rojo",
@@ -88,6 +88,38 @@ SINONIMOS_COLOR: dict[str, str] = {
 }
 
 NOMBRES_FORMALIDAD = {1: "informal", 2: "intermedio", 3: "formal"}
+
+# Formalidad provisional de cada tipo para el alta de prendas (se puede corregir en el JSON)
+FORMALIDAD_POR_TIPO: dict[str, int] = {
+    "camiseta": 1,
+    "sudadera": 1,
+    "chandal": 1,
+    "pantalon corto": 1,
+    "polo": 2,
+    "jersey": 2,
+    "chaqueta": 2,
+    "vaquero": 2,
+    "chino": 2,
+    "falda": 2,
+    "camisa": 3,
+    "pantalon de traje": 3,
+}
+
+# Descripciones en inglés de cada tipo para CLIP zero-shot (se promedian)
+PROMPTS_CLIP: dict[str, tuple[str, ...]] = {
+    "camiseta": ("a photo of a t-shirt", "a person wearing a casual t-shirt"),
+    "camisa": ("a photo of a button-up shirt with a collar", "a person wearing a dress shirt"),
+    "polo": ("a photo of a polo shirt", "a person wearing a polo shirt with a small collar"),
+    "sudadera": ("a photo of a hoodie or sweatshirt", "a person wearing a sweatshirt"),
+    "jersey": ("a photo of a knitted sweater", "a person wearing a wool jumper"),
+    "chaqueta": ("a photo of a jacket", "a person wearing a jacket or blazer"),
+    "vaquero": ("a photo of blue jeans", "a person wearing denim jeans"),
+    "chino": ("a photo of chino trousers", "a person wearing cotton chinos"),
+    "pantalon de traje": ("a photo of suit trousers", "a person wearing formal dress pants"),
+    "chandal": ("a photo of sweatpants", "a person wearing jogger track pants"),
+    "pantalon corto": ("a photo of shorts", "a person wearing shorts"),
+    "falda": ("a photo of a skirt", "a person wearing a skirt"),
+}
 
 # Cómo se muestran al usuario las etiquetas normalizadas
 _VISIBLE: dict[str, str] = {

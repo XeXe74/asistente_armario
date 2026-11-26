@@ -48,3 +48,27 @@ def cargar_catalogo(ruta: str | Path) -> list[Prenda]:
         raise ValueError(f"El catálogo {ruta} no contiene prendas")
     log.info("Catálogo cargado: %d prendas", len(prendas))
     return prendas
+
+
+def siguiente_id(prendas: list[dict], zona: Zona) -> str:
+    """Primer id libre de la zona: sup-08, inf-07..."""
+    prefijo = "sup" if zona is Zona.SUPERIOR else "inf"
+    numeros = [
+        int(p["id"].split("-")[1])
+        for p in prendas
+        if str(p.get("id", "")).startswith(prefijo + "-") and str(p["id"]).split("-")[1].isdigit()
+    ]
+    return f"{prefijo}-{max(numeros, default=0) + 1:02d}"
+
+
+def guardar_catalogo(ruta: str | Path, datos: dict) -> None:
+    """Escribe el catálogo con una prenda por línea, fácil de corregir a mano."""
+    lineas = ["{"]
+    if "_comentario" in datos:
+        lineas.append(f'  "_comentario": {json.dumps(datos["_comentario"], ensure_ascii=False)},')
+    lineas.append('  "prendas": [')
+
+    prendas = [json.dumps(p, ensure_ascii=False) for p in datos.get("prendas", [])]
+    lineas.append(",\n".join(f"    {p}" for p in prendas))
+    lineas += ["  ]", "}", ""]
+    Path(ruta).write_text("\n".join(lineas), encoding="utf-8")
