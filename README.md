@@ -16,7 +16,8 @@ fotogramas de la cámara no se guardan.
 
 - Windows 10/11 (probado en Windows 11) o macOS (probado en Apple Silicon).
 - Python 3.14 (en macOS también funciona con 3.13).
-- Para la versión final: webcam, micrófono y [Ollama](https://ollama.com) instalado.
+- Para la versión final: webcam, micrófono y [Ollama](https://ollama.com) instalado
+  con el modelo `qwen2.5:3b`.
 
 ## Instalación
 
@@ -36,12 +37,16 @@ python main.py --sin-tts    # sin leer las respuestas en voz alta
 python main.py --consola    # sin ventana, todo por la terminal
 ```
 
-La ventana muestra la cámara en espejo con la prenda detectada (caja verde
-si la confianza supera `umbral_confirmacion`, naranja si no), una barra con
-la confianza suavizada, la foto de la prenda sugerida con el motivo y la
-conversación. Se puede escribir siempre en la caja de texto; con
-`voz.modo: whisper` aparece además el botón «Hablar», que graba mientras
-se mantiene pulsado.
+La ventana se abre maximizada con un tema oscuro. A la izquierda está la
+cámara en espejo con una caja por cada prenda detectada (verde si la confianza
+supera `umbral_confirmacion`, ámbar si no) y, debajo, una fila para la prenda
+de arriba y otra para la de abajo con una muestra de su color y su barra de
+confianza. A la derecha aparecen la foto de la prenda sugerida, con su estilo
+y el motivo, y la conversación en burbujas, donde los avisos en pequeño dicen
+qué ha visto la cámara y quién ha entendido cada frase. En la cabecera, un
+indicador cambia de color según el asistente esté escuchando, oyendo o
+transcribiendo. Abajo hay atajos con las frases típicas, que se mandan con un
+clic, y la caja de texto. Con `voz.modo: whisper` basta con hablar.
 
 En macOS con el Python de Homebrew, Tkinter va aparte:
 `brew install python-tk@3.13`. En Windows viene incluido.
@@ -71,12 +76,31 @@ python -m asistente.vision.yolo_clip --camara            # observación suavizad
 En macOS hay que dar permiso de cámara a la aplicación del terminal
 (Ajustes del Sistema > Privacidad y seguridad > Cámara).
 
+La cámara sigue a la vez la prenda de arriba y la de abajo, cada una con su
+propio suavizado y su propia confianza. Lo que se pide por voz decide con cuál
+se combina: si pides un pantalón, la referencia es lo que llevas arriba, y si
+pides una camiseta, lo que llevas abajo. Si la petición no dice zona se usa la
+prenda que mejor se ve, con `zona_preferida` para deshacer empates. Al
+principio solo se observaba la prenda de arriba, pero entonces pedir una
+camiseta la comparaba con la sudadera que llevabas puesta, lo que no tiene
+sentido, y he preferido que la voz elija a qué parte de lo que ve la cámara se
+refiere. Además, describir lo de abajo (llevo un chino beige) ya no choca con
+lo que se ve arriba, sino con lo que se ve abajo. Para que la cámara vea el
+pantalón hay que alejarse lo bastante como para salir de cuerpo entero; si no
+lo ve, el asistente sigue con la prenda que tenía.
+
 ### Voz real
 
-En `config.yaml` pon `voz.modo: whisper`. Para hablar, pulsa Enter, di la
-frase y vuelve a pulsar Enter. El audio solo se graba en memoria. La primera
-vez se descarga el modelo de Whisper (`small`, unos 480 MB). Para probar la
-transcripción sola:
+En `config.yaml` pon `voz.modo: whisper`. Con `voz.whisper.activacion:
+automatica` el asistente escucha solo cuando ha terminado de hablar y detecta
+el principio y el final de la frase por la energía del sonido frente al ruido
+de fondo, medido al empezar a escuchar. Al principio usaba pulsar para hablar,
+pero obligaba a ir al ratón con cada frase y lo he cambiado. Los ruidos de
+menos de 0,3 s y lo que Whisper no convierte en palabras se ignoran. Con
+`activacion: boton` se vuelve a pulsar para hablar (mantener el botón en la
+ventana, o Enter en la consola), útil en sitios ruidosos. El audio solo se
+graba en memoria. La primera vez se descarga el modelo de Whisper (`small`,
+unos 480 MB). Para probar la transcripción sola:
 
 ```powershell
 python -m asistente.voz.whisper --audio frase.wav   # ficheros de audio
@@ -84,6 +108,40 @@ python -m asistente.voz.whisper --microfono         # hasta decir «salir»
 ```
 
 En macOS hay que dar permiso de micrófono a la aplicación del terminal.
+
+### Intérprete con LLM
+
+Con `voz.interprete: llm` (el valor por defecto) las frases que no son
+órdenes cortas pasan por un LLM local (Qwen2.5 3B en
+[Ollama](https://ollama.com)), que las convierte en un JSON con campos fijos y
+valores limitados al vocabulario del sistema. Así se entienden frases abiertas
+como *tengo una boda, ¿qué me pongo abajo?* o *algo para ir al gimnasio*. He
+decidido que el LLM nunca elija prendas, solo restricciones, para que no pueda
+proponer algo que no está en el armario.
+
+Además, lo que devuelve el LLM se contrasta con la frase: el tipo y el color
+solo se aceptan si aparecen en ella, y salir o aceptar una prenda, que cierran
+la conversación, solo si también los detectan las reglas. Cuando las reglas
+reconocen restricciones concretas mandan ellas y el LLM solo añade la ocasión
+y el matiz, porque en las pruebas el modelo tendía a inventarse un estilo
+intermedio. Las órdenes cortas (sí, no, otra, salir) van directamente por
+reglas, y si Ollama no está en marcha, tarda más de `timeout_s` o devuelve
+algo inválido, se usan también las reglas.
+
+He elegido el modelo de 3B frente al de 7B porque responde en torno a 1 s
+frente a 4 s en una GTX 1660 Super, y con las comprobaciones anteriores la
+diferencia de acierto es pequeña.
+
+```powershell
+ollama pull qwen2.5:3b     # una sola vez, unos 2 GB
+python main.py
+```
+
+Por otro lado, cuando el usuario describe un aspecto que no cabe en tipo, color o
+estilo (*de rayas*, *algo más oscuro*), el LLM lo resume en inglés y CLIP lo
+compara con la foto de cada prenda candidata para ordenarlas
+(`recomendador.matiz_clip`). CLIP solo ordena prendas que ya cumplen las
+reglas de combinación.
 
 ### Catalogar tu armario
 
@@ -103,9 +161,49 @@ las que YOLO no vio nada y se usó CLIP sobre la foto entera, llevan
 `"revisar": true`: corrígelas a mano y borra la marca. Las fotos repetidas
 se saltan.
 
+Para revisar el catálogo de un vistazo, `scripts/ver_catalogo.py` genera una
+imagen con la foto y la etiqueta de cada prenda, y en rojo lo que dijo la
+visión cuando no coincide con lo corregido a mano:
+
+```powershell
+# Frente a las etiquetas del alta (color por reglas)
+python scripts/ver_catalogo.py --automatico docs/evaluacion/alta_automatica.json
+# Volviendo a pasar las fotos por la visión actual (color por CLIP)
+python scripts/ver_catalogo.py --analizar docs/evaluacion/vision_clip.json --salida docs/evaluacion/hoja_catalogo_clip.jpg
+```
+
+Con nuestras 22 prendas la visión acertó el tipo en 16 y la zona en todas.
+Las etiquetas tal como salieron en el alta están en
+`docs/evaluacion/alta_automatica.json` y las corregidas a mano en
+`data/catalogo.json`.
+
+El color es lo que más ha cambiado. Al principio salía del grupo de píxeles
+más grande traducido a un nombre con reglas en HSV, y acertaba 14 de 22: los
+beiges salían blancos y los grises claros y oscuros, blancos y negros. Ajusté
+dos reglas (un neutro con tono cálido es beige y un rojo oscuro que tira a
+magenta es rojo) y subió a 18, aunque medido sobre las mismas fotos con las
+que las ajusté. Después probé a preguntar el color a CLIP igual que el tipo
+(a photo of a grey sweater frente a a photo of a white sweater), y sin ajustar
+nada acertó 19. Además, cada método fallaba en prendas distintas y CLIP, cuando
+fallaba, dudaba entre dos colores. Por eso me he quedado con una combinación:
+decide CLIP y, si su mejor color no llega al 60 % y las reglas eligen uno de
+sus dos mejores, deciden las reglas. Así acierta 21 de 22 sin tardar más,
+porque reutiliza la imagen que CLIP ya ha procesado para el tipo. El único
+fallo es un jersey azul marino leído como azul. Con `metodo_color: reglas` se
+vuelve al método anterior para compararlos.
+
+| Color | Aciertos (22 prendas) |
+|---|---|
+| Reglas HSV iniciales | 14 |
+| Reglas HSV ajustadas con estas fotos | 18 |
+| CLIP sin ajustar | 19 |
+| CLIP con desempate por reglas | 21 |
+
 Frases que entiende: peticiones ("¿qué pantalón va con esto?", "quiero una
-camisa blanca"), matices ("más informal", "más elegante", "en negro"),
-"otra", "sí"/"no", correcciones ("llevo una sudadera gris") y "salir".
+camisa blanca"), matices ("más informal", "más elegante", "en negro", "que no
+sea negro"), "otra", "sí"/"no", correcciones ("llevo una sudadera gris") y
+"salir". Con el intérprete LLM, además, frases libres sobre la ocasión o el
+aspecto.
 
 ## Pruebas
 
@@ -115,7 +213,9 @@ python -m unittest -v
 
 Recorren el escenario de la demo y cada rama de la política de fusión
 (confianza baja, contradicción voz-visión, voz no entendida, sin prendas
-compatibles) sin cámara ni micrófono.
+compatibles) sin cámara, micrófono ni Ollama: el LLM se sustituye por un
+cliente falso que también prueba los respaldos (error, JSON inválido y
+campos que la frase no respalda).
 
 ## Configuración
 
@@ -145,16 +245,18 @@ asistente/
   catalogo.py           carga y validación del catálogo JSON
   config.py             lectura de config.yaml
   vision/               base.py (interfaz) · simulada.py · yolo_clip.py
-                        color.py (k-means + HSV) · suavizado.py (votación por fotogramas)
+                        color.py (CLIP + k-means y HSV) · suavizado.py (votación por fotogramas)
   voz/                  base.py (interfaces) · simulada.py · whisper.py
                         interprete_reglas.py · interprete_llm.py
   nucleo/               maquina_estados.py (diagrama de flujo)
                         fusion.py (política visión-voz) · contexto.py
   recomendador/         reglas.py (zona, armonía de color, formalidad)
+                        matiz_clip.py (parecido entre el matiz pedido y la foto)
   presentacion/         ventana.py (Tkinter) · consola.py · tts.py
-data/catalogo.json      armario de ejemplo
+data/catalogo.json      nuestro armario (22 prendas con foto)
+docs/evaluacion/        etiquetas automáticas del alta, para medir la visión
 scripts/alta_prendas.py catalogación de prendas desde fotos
-tests/                  pruebas unitarias y de flujo
+tests/                  pruebas unitarias y de flujo (con su propio catálogo fijo)
 main.py                 punto de entrada
 ```
 
@@ -166,6 +268,8 @@ main.py                 punto de entrada
 | No se detecta prenda | Pide al usuario que diga qué lleva |
 | La voz contradice a la visión y la confianza visual ≥ `umbral_vision_gana` | Gana la visión y lo avisa; si el usuario insiste, se le hace caso |
 | La voz contradice a la visión con confianza intermedia | Pide aclaración |
+| El usuario describe la prenda de la otra zona | La compara con lo que se ve en esa zona, no con la referencia |
+| Se pide una prenda de una zona | Se combina con la prenda vista en la zona contraria; si no se ve, con la que había |
 | Voz no entendida | Pide repetir; tras `max_fallos` intentos ofrece el teclado |
 | Ninguna prenda cumple todo | Relaja restricciones (estilo → color → tipo → armonía) y lo dice |
 
@@ -174,11 +278,11 @@ main.py                 punto de entrada
 | Módulo | Estado |
 |---|---|
 | Máquina de estados y fusión | Implementado |
-| Recomendador por reglas | Implementado (falta el ranking por CLIP del matiz) |
+| Recomendador por reglas | Implementado, con orden por CLIP del matiz pedido |
 | Intérprete por reglas | Implementado |
 | TTS (`say` en macOS, pyttsx3 en Windows) | Implementado |
-| Visión (YOLO + CLIP + k-means) | Implementado (umbrales por calibrar con la webcam) |
-| Voz (ASR, faster-whisper) | Implementado (push-to-talk con Enter) |
-| Intérprete LLM (Ollama) | Pendiente |
+| Visión (YOLO + CLIP, color con CLIP y desempate por k-means) | Implementado, falta medirla en vivo con usuarios |
+| Voz (ASR, faster-whisper) | Implementado (escucha automática o botón) |
+| Intérprete LLM (Ollama) | Implementado, con respaldo por reglas |
 | Interfaz gráfica (Tkinter) | Implementado |
 | Alta de prendas desde fotos | Implementado (formalidad por regla de tipo) |

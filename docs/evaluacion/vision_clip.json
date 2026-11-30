@@ -1,0 +1,27 @@
+{
+  "_comentario": "Etiquetas de la visión actual (color: clip) sobre las fotos del catálogo, sin corregir.",
+  "prendas": [
+    {"id": "sup-01", "zona": "superior", "tipo": "sudadera", "color": "gris", "formalidad": 2, "imagen": "sup-01.jpeg", "confianza": 0.81},
+    {"id": "sup-02", "zona": "superior", "tipo": "sudadera", "color": "gris", "formalidad": 2, "imagen": "sup-02.jpeg", "confianza": 0.96},
+    {"id": "sup-03", "zona": "superior", "tipo": "jersey", "color": "azul", "formalidad": 2, "imagen": "sup-03.jpeg", "confianza": 0.96},
+    {"id": "sup-04", "zona": "superior", "tipo": "jersey", "color": "blanco", "formalidad": 2, "imagen": "sup-04.jpeg", "confianza": 0.82},
+    {"id": "inf-01", "zona": "inferior", "tipo": "pantalon de traje", "color": "gris", "formalidad": 3, "imagen": "inf-01.jpeg", "confianza": 0.81},
+    {"id": "sup-05", "zona": "superior", "tipo": "polo", "color": "azul", "formalidad": 1, "imagen": "sup-05.jpeg", "confianza": 0.68},
+    {"id": "sup-06", "zona": "superior", "tipo": "jersey", "color": "gris", "formalidad": 2, "imagen": "sup-06.jpeg", "confianza": 0.94},
+    {"id": "inf-02", "zona": "inferior", "tipo": "chino", "color": "beige", "formalidad": 2, "imagen": "inf-02.jpeg", "confianza": 0.97},
+    {"id": "inf-03", "zona": "inferior", "tipo": "vaquero", "color": "azul", "formalidad": 2, "imagen": "inf-03.jpeg", "confianza": 0.97},
+    {"id": "sup-07", "zona": "superior", "tipo": "camiseta", "color": "negro", "formalidad": 1, "imagen": "sup-07.jpeg", "confianza": 0.9},
+    {"id": "sup-08", "zona": "superior", "tipo": "polo", "color": "rojo", "formalidad": 2, "imagen": "sup-08.jpeg", "confianza": 0.96},
+    {"id": "sup-09", "zona": "superior", "tipo": "sudadera", "color": "negro", "formalidad": 1, "imagen": "sup-09.jpeg", "confianza": 0.81},
+    {"id": "sup-10", "zona": "superior", "tipo": "sudadera", "color": "negro", "formalidad": 1, "imagen": "sup-10.jpeg", "confianza": 0.96},
+    {"id": "inf-04", "zona": "inferior", "tipo": "pantalon corto", "color": "beige", "formalidad": 1, "imagen": "inf-04.jpeg", "confianza": 0.75},
+    {"id": "sup-11", "zona": "superior", "tipo": "sudadera", "color": "verde", "formalidad": 1, "imagen": "sup-11.jpeg", "confianza": 0.96},
+    {"id": "inf-05", "zona": "inferior", "tipo": "chino", "color": "beige", "formalidad": 2, "imagen": "inf-05.jpeg", "confianza": 0.96},
+    {"id": "inf-06", "zona": "inferior", "tipo": "vaquero", "color": "azul", "formalidad": 2, "imagen": "inf-06.jpeg", "confianza": 0.97},
+    {"id": "sup-12", "zona": "superior", "tipo": "sudadera", "color": "rojo", "formalidad": 1, "imagen": "sup-12.jpeg", "confianza": 0.81},
+    {"id": "sup-13", "zona": "superior", "tipo": "camiseta", "color": "blanco", "formalidad": 1, "imagen": "sup-13.jpeg", "confianza": 0.89},
+    {"id": "inf-07", "zona": "inferior", "tipo": "chino", "color": "blanco", "formalidad": 2, "imagen": "inf-07.jpeg", "confianza": 0.94},
+    {"id": "sup-14", "zona": "superior", "tipo": "camiseta", "color": "negro", "formalidad": 1, "imagen": "sup-14.jpeg", "confianza": 0.93},
+    {"id": "inf-08", "zona": "inferior", "tipo": "pantalon de traje", "color": "negro", "formalidad": 3, "imagen": "inf-08.jpeg", "confianza": 0.68}
+  ]
+}

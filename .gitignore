@@ -6,6 +6,13 @@ __pycache__/
 # Apuntes del proyecto
 Enunciado del proyecto.pdf
 
+# Fotos originales antes del alta (ya copiadas a data/imagenes con su id)
+fotos_ropa/
+
+# Ficheros del sistema de macOS y Windows
+.DS_Store
+Thumbs.db
+
 # Pesos de modelos (se descargan, no se versionan)
 pesos/
 *.pt
