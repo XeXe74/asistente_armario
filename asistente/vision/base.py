@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..modelos import ObservacionVisual
+from ..modelos import ObservacionVisual, Zona
 
 
 class FuenteVision(Protocol):
@@ -17,6 +17,6 @@ class FuenteVision(Protocol):
 
     def detener(self) -> None: ...
 
-    def observacion_actual(self) -> ObservacionVisual | None:
-        """Última observación estable, o None si no se detecta ninguna prenda."""
+    def observacion_actual(self, zona: Zona | None = None) -> ObservacionVisual | None:
+        """Última observación estable de esa zona (sin zona, la que mejor se ve), o None."""
         ...

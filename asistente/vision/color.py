@@ -1,6 +1,7 @@
-"""Color dominante de una prenda.
+"""Color de una prenda.
 Agrupa los píxeles de la prenda con k-means y traduce el grupo más grande a uno de los colores del vocabulario.
 La traducción se hace en HSV porque el tono separa mejor los colores que RGB con distintas luces.
+Ese color por reglas se combina con el que elige CLIP mirando la imagen entera (ver `combinar_color`).
 """
 
 from __future__ import annotations
@@ -13,23 +14,27 @@ def nombre_color(r: int, g: int, b: int) -> str:
     h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
     h *= 360
 
-    # Sin apenas saturación: escala de grises
+    # Sin apenas saturación: escala de grises. El margen absorbe el tinte de luces de color sobre
+    # prendas blancas o grises, a costa de confundir los colores pastel muy apagados
     if v < 0.2:
         return "negro"
-    if s < 0.15:
-        if v > 0.75:
+    # Los beiges y cremas son neutros con un tono cálido; el tinte de la webcam es magenta, no cálido
+    if 0.1 <= s < 0.22 and 20 <= h < 60 and v > 0.45:
+        return "beige"
+    if s < 0.22:
+        if v > 0.55:
             return "blanco"
         return "gris" if v > 0.3 else "negro"
 
-    # Rojos y rosas
+    # Rojos y rosas; el rojo oscuro que tira a magenta es granate, no marrón
     if h < 15 or h >= 345:
         if s < 0.5 and v > 0.7:
             return "rosa"
-        return "rojo" if v > 0.35 else "marron"
+        return "rojo" if v > 0.35 or h >= 345 else "marron"
 
     # Naranjas, marrones y beiges
     if h < 40:
-        if v < 0.55:
+        if v < 0.5:
             return "marron"
         return "beige" if s < 0.45 else "naranja"
 
@@ -74,3 +79,11 @@ def color_dominante(pixeles, k: int = 3) -> str | None:
     mayor = np.bincount(etiquetas.ravel(), minlength=k).argmax()
     b, g, r = centros[mayor]
     return nombre_color(int(r), int(g), int(b))
+
+
+def combinar_color(probs_clip: dict[str, float], color_reglas: str | None, duda: float = 0.6) -> str:
+    """Color que elige CLIP; si duda entre sus dos mejores y las reglas son una de ellas, deciden las reglas."""
+    primero, segundo = sorted(probs_clip, key=probs_clip.get, reverse=True)[:2]
+    if probs_clip[primero] < duda and color_reglas in (primero, segundo):
+        return color_reglas
+    return primero

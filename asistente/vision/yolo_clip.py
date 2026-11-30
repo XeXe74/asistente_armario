@@ -1,5 +1,6 @@
 """Visión real: YOLO (DeepFashion2) + CLIP zero-shot + k-means.
-Un hilo lee la cámara, YOLO localiza las prendas, CLIP decide el tipo concreto y k-means el color.
+Un hilo lee la cámara, YOLO localiza las prendas y CLIP decide el tipo y el color, con k-means para desempatar el color.
+Se sigue a la vez la prenda de arriba y la de abajo, cada una con su propio suavizado.
 El núcleo solo consulta la última observación suavizada, así el diálogo nunca espera a la cámara.
 
 Para probar la visión sola:
@@ -20,13 +21,15 @@ from pathlib import Path
 
 from ..config import cargar_config, ruta_proyecto
 from ..modelos import ObservacionVisual, Zona
-from ..vocabulario import PROMPTS_CLIP, TIPOS
-from .color import color_dominante
+from ..vocabulario import COLOR_CLIP, PROMPTS_CLIP, TIPO_CLIP, TIPOS
+from .color import color_dominante, combinar_color
 from .suavizado import Lectura, Suavizador
 
 log = logging.getLogger(__name__)
 
-# Clase de DeepFashion2 -> tipos del vocabulario entre los que elige CLIP (los vestidos no se usan)
+# Clase de DeepFashion2 -> tipos del vocabulario que le corresponden (los vestidos no se usan).
+# Solo se usa para saber la zona: YOLO confunde manga larga y corta, así que CLIP elige entre
+# todos los tipos de la zona
 CANDIDATOS: dict[str, tuple[str, ...]] = {
     "short_sleeved_shirt": ("camiseta", "camisa", "polo"),
     "long_sleeved_shirt": ("camiseta", "camisa", "polo", "sudadera", "jersey"),
@@ -64,6 +67,7 @@ class VisionYoloClip:
         zona_preferida: str = "superior",
         analisis_por_segundo: float = 4,
         ventana_suavizado: int = 8,
+        metodo_color: str = "clip",
     ):
         """Carga YOLO y CLIP (la primera vez descarga los pesos)."""
         import open_clip
@@ -75,6 +79,7 @@ class VisionYoloClip:
         self._confianza_min = confianza_min_yolo
         self._zona_preferida = Zona(zona_preferida)
         self._periodo = 1 / analisis_por_segundo
+        self._metodo_color = metodo_color
         self._dispositivo = _elegir_dispositivo(dispositivo, torch)
 
         # YOLO entrenado en DeepFashion2 para localizar prendas sobre personas
@@ -87,16 +92,18 @@ class VisionYoloClip:
             modelo_clip, pretrained=pesos_clip, device=self._dispositivo
         )
         self._clip.eval()
-        self._textos = self._embeddings_texto(open_clip.get_tokenizer(modelo_clip))
+        tokenizador = open_clip.get_tokenizer(modelo_clip)
+        self._textos = self._embeddings_texto(tokenizador)
+        self._textos_color = self._embeddings_color(tokenizador)
 
-        # Estado compartido entre el hilo de la cámara y el núcleo
-        self._suavizador = Suavizador(ventana=ventana_suavizado)
+        # Estado compartido entre el hilo de la cámara y el núcleo, con un suavizador por zona
+        self._suavizadores = {zona: Suavizador(ventana=ventana_suavizado) for zona in Zona}
         self._cerrojo = threading.Lock()
         self._activo = threading.Event()
         self._hilo: threading.Thread | None = None
         self._captura = None
         self._fotograma = None
-        self._lectura: Lectura | None = None
+        self._lecturas: dict[Zona, Lectura] = {}
 
     def iniciar(self) -> None:
         """Abre la cámara y arranca el hilo de análisis."""
@@ -125,36 +132,52 @@ class VisionYoloClip:
         with self._cerrojo:
             self._fotograma = None
 
-    def observacion_actual(self) -> ObservacionVisual | None:
-        """Última observación suavizada, o None si no hay una prenda clara."""
+    def observacion_actual(self, zona: Zona | None = None) -> ObservacionVisual | None:
+        """Observación suavizada de una zona; sin zona, la de la prenda que mejor se ve."""
         with self._cerrojo:
-            return self._suavizador.observacion()
+            if zona is not None:
+                return self._suavizadores[zona].observacion()
+            observaciones = [s.observacion() for s in self._suavizadores.values()]
+        return mas_visible([o for o in observaciones if o is not None], self._zona_preferida)
 
     def analizar(self, imagen) -> Lectura | None:
         """Tipo, color y confianza de la prenda principal de una imagen BGR."""
+        lecturas = self.analizar_zonas(imagen)
+        return lecturas.get(self._zona_preferida) or next(iter(lecturas.values()), None)
+
+    def analizar_zonas(self, imagen) -> dict[Zona, Lectura]:
+        """La prenda más segura de cada zona (arriba y abajo) de una imagen BGR."""
         resultado = self._yolo.predict(
             imagen, conf=self._confianza_min, device=self._dispositivo, verbose=False
         )[0]
-        detecciones = self._detecciones(resultado)
-        if not detecciones:
-            return None
 
-        # Preferimos la zona configurada y, dentro de ella, la detección más segura
-        preferidas = [d for d in detecciones if d.zona is self._zona_preferida] or detecciones
-        mejor = max(preferidas, key=lambda d: d.confianza)
+        # Dentro de cada zona nos quedamos con la detección más segura de YOLO
+        mejores: dict[Zona, _Deteccion] = {}
+        for deteccion in self._detecciones(resultado):
+            actual = mejores.get(deteccion.zona)
+            if actual is None or deteccion.confianza > actual.confianza:
+                mejores[deteccion.zona] = deteccion
 
-        x1, y1, x2, y2 = mejor.caja
-        tipo, prob_clip = self.clasificar(imagen[y1:y2, x1:x2], mejor.tipos)
-        color = color_dominante(_pixeles_prenda(imagen, resultado, mejor))
+        lecturas = {}
+        for zona, deteccion in mejores.items():
+            x1, y1, x2, y2 = deteccion.caja
+            embedding = self._embedding_imagen(imagen[y1:y2, x1:x2])
+            tipo, prob_clip = self._elegir_tipo(embedding, deteccion.tipos)
+            color = self._elegir_color(embedding, tipo, _pixeles_prenda(imagen, resultado, deteccion))
 
-        # Media geométrica: la lectura solo es segura si lo están YOLO y CLIP
-        confianza = math.sqrt(mejor.confianza * prob_clip)
-        return Lectura(zona=mejor.zona, tipo=tipo, color=color, confianza=confianza, caja=mejor.caja)
+            # Media geométrica: la lectura solo es segura si lo están YOLO y CLIP
+            confianza = math.sqrt(deteccion.confianza * prob_clip)
+            lecturas[zona] = Lectura(zona=zona, tipo=tipo, color=color, confianza=confianza, caja=deteccion.caja)
+        return lecturas
+
+    def componentes_clip(self):
+        """Modelo CLIP, preprocesado y dispositivo, para reutilizarlos fuera de la visión."""
+        return self._clip, self._preprocesar, self._dispositivo
 
     def ultimo_fotograma(self):
-        """Último fotograma de la cámara y la última lectura, para la vista previa."""
+        """Último fotograma de la cámara y las lecturas de ese análisis, para la vista previa."""
         with self._cerrojo:
-            return self._fotograma, self._lectura
+            return self._fotograma, list(self._lecturas.values())
 
     def analizar_prenda_suelta(self, imagen) -> tuple[Lectura, bool]:
         """Como `analizar`, pero si YOLO no ve nada usa CLIP sobre la foto entera.
@@ -166,12 +189,14 @@ class VisionYoloClip:
             return lectura, False
 
         # Sin YOLO no sabemos la zona: CLIP elige entre todos los tipos
-        tipo, prob_clip = self.clasificar(imagen, tuple(TIPOS))
+        embedding = self._embedding_imagen(imagen)
+        tipo, prob_clip = self._elegir_tipo(embedding, tuple(TIPOS))
 
-        # El color sale del centro de la foto, donde suele estar la prenda
+        # Los píxeles para el color salen del centro de la foto, donde suele estar la prenda
         alto, ancho = imagen.shape[:2]
         centro = imagen[alto // 4:3 * alto // 4, ancho // 4:3 * ancho // 4].reshape(-1, 3)
-        lectura = Lectura(zona=TIPOS[tipo], tipo=tipo, color=color_dominante(centro), confianza=prob_clip)
+        color = self._elegir_color(embedding, tipo, centro)
+        lectura = Lectura(zona=TIPOS[tipo], tipo=tipo, color=color, confianza=prob_clip)
         return lectura, True
 
     def _bucle(self) -> None:
@@ -194,26 +219,31 @@ class VisionYoloClip:
             ultimo_analisis = ahora
 
             try:
-                lectura = self.analizar(fotograma)
+                lecturas = self.analizar_zonas(fotograma)
             except Exception:
                 log.exception("Fallo analizando un fotograma")
-                lectura = None
+                lecturas = {}
+
+            # Cada zona recibe su lectura o None, para que una prenda que sale de cuadro se olvide
             with self._cerrojo:
-                self._suavizador.anadir(lectura)
-                self._lectura = lectura
+                for zona, suavizador in self._suavizadores.items():
+                    suavizador.anadir(lecturas.get(zona))
+                self._lecturas = lecturas
 
     def _detecciones(self, resultado) -> list[_Deteccion]:
         """Prendas de YOLO que podemos traducir a nuestro vocabulario."""
         detecciones = []
         for i, caja in enumerate(resultado.boxes):
-            tipos = CANDIDATOS.get(self._clases.get(int(caja.cls[0]), ""))
-            if tipos is None:
+            candidatos = CANDIDATOS.get(self._clases.get(int(caja.cls[0]), ""))
+            if candidatos is None:
                 continue
+            zona = TIPOS[candidatos[0]]
+            tipos = tuple(t for t, z in TIPOS.items() if z is zona)
 
             x1, y1, x2, y2 = (int(v) for v in caja.xyxy[0].tolist())
             if x2 - x1 < 10 or y2 - y1 < 10:
                 continue
-            detecciones.append(_Deteccion(i, tipos, TIPOS[tipos[0]], float(caja.conf[0]), (x1, y1, x2, y2)))
+            detecciones.append(_Deteccion(i, tipos, zona, float(caja.conf[0]), (x1, y1, x2, y2)))
         return detecciones
 
     def _embeddings_texto(self, tokenizador) -> dict[str, object]:
@@ -227,25 +257,57 @@ class VisionYoloClip:
                 textos[tipo] = media / media.norm()
         return textos
 
+    def _embeddings_color(self, tokenizador) -> dict[str, object]:
+        """Para cada tipo, el embedding de esa prenda en cada color del vocabulario."""
+        textos = {}
+        with self._torch.no_grad():
+            for tipo, nombre in TIPO_CLIP.items():
+                frases = [f"a photo of a {color} {nombre}" for color in COLOR_CLIP.values()]
+                emb = self._clip.encode_text(tokenizador(frases).to(self._dispositivo))
+                textos[tipo] = emb / emb.norm(dim=-1, keepdim=True)
+        return textos
+
     def clasificar(self, recorte, tipos: tuple[str, ...]) -> tuple[str, float]:
         """Elige con CLIP el tipo más parecido al recorte entre los candidatos."""
-        if len(tipos) == 1:
-            return tipos[0], 1.0
+        return self._elegir_tipo(self._embedding_imagen(recorte), tipos)
 
+    def _embedding_imagen(self, recorte):
+        """Embedding normalizado de CLIP de un recorte BGR, compartido por el tipo y el color."""
         import cv2
         from PIL import Image
 
         imagen = Image.fromarray(cv2.cvtColor(recorte, cv2.COLOR_BGR2RGB))
         with self._torch.no_grad():
             emb = self._clip.encode_image(self._preprocesar(imagen).unsqueeze(0).to(self._dispositivo))
-            emb = emb / emb.norm(dim=-1, keepdim=True)
-            textos = self._torch.stack([self._textos[t] for t in tipos])
+            return emb / emb.norm(dim=-1, keepdim=True)
 
-            # Similitud coseno escalada como en el entrenamiento de CLIP y softmax
-            probs = (self._clip.logit_scale.exp() * emb @ textos.T).softmax(dim=-1)[0]
+    def _probabilidades(self, embedding, textos) -> list[float]:
+        """Similitud coseno escalada como en el entrenamiento de CLIP y softmax."""
+        with self._torch.no_grad():
+            return (self._clip.logit_scale.exp() * embedding @ textos.T).softmax(dim=-1)[0].tolist()
 
-        mejor = int(probs.argmax())
-        return tipos[mejor], float(probs[mejor])
+    def _elegir_tipo(self, embedding, tipos: tuple[str, ...]) -> tuple[str, float]:
+        """El tipo cuya descripción se parece más a la imagen, con su probabilidad."""
+        if len(tipos) == 1:
+            return tipos[0], 1.0
+        probs = self._probabilidades(embedding, self._torch.stack([self._textos[t] for t in tipos]))
+        mejor = max(range(len(tipos)), key=probs.__getitem__)
+        return tipos[mejor], probs[mejor]
+
+    def _elegir_color(self, embedding, tipo: str, pixeles) -> str | None:
+        """Color que elige CLIP, con las reglas sobre los píxeles para desempatar cuando duda."""
+        color_reglas = color_dominante(pixeles)
+        if self._metodo_color == "reglas":
+            return color_reglas
+        probs = self._probabilidades(embedding, self._textos_color[tipo])
+        return combinar_color(dict(zip(COLOR_CLIP, probs)), color_reglas)
+
+
+def mas_visible(observaciones: list[ObservacionVisual], preferida: Zona) -> ObservacionVisual | None:
+    """La observación más segura; si empatan, la de la zona preferida."""
+    if not observaciones:
+        return None
+    return max(observaciones, key=lambda o: (o.confianza, o.zona is preferida))
 
 
 def _pixeles_prenda(imagen, resultado, deteccion: _Deteccion):
@@ -314,15 +376,15 @@ def _principal() -> None:
         imagen = cv2.imread(args.imagen)
         if imagen is None:
             raise SystemExit(f"No se puede leer {args.imagen}")
-        print(vision.analizar(imagen))
+        print(vision.analizar_zonas(imagen))
         return
 
-    # Cámara: observación suavizada cada segundo hasta Ctrl+C
+    # Cámara: observación suavizada de cada zona cada segundo hasta Ctrl+C
     vision.iniciar()
     try:
         while True:
             time.sleep(1)
-            print(vision.observacion_actual())
+            print({zona.value: vision.observacion_actual(zona) for zona in Zona})
     except KeyboardInterrupt:
         pass
     finally:

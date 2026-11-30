@@ -63,6 +63,8 @@ ZONAS_GENERICAS: dict[str, Zona] = {
     "algo de arriba": Zona.SUPERIOR,
     "prenda de arriba": Zona.SUPERIOR,
     "prenda de abajo": Zona.INFERIOR,
+    "arriba": Zona.SUPERIOR,
+    "abajo": Zona.INFERIOR,
 }
 
 COLORES: set[str] = {
@@ -103,6 +105,19 @@ FORMALIDAD_POR_TIPO: dict[str, int] = {
     "falda": 2,
     "camisa": 3,
     "pantalon de traje": 3,
+}
+
+# Nombres en inglés para preguntar a CLIP el color: "a photo of a grey sweater"
+COLOR_CLIP: dict[str, str] = {
+    "negro": "black", "blanco": "white", "gris": "grey", "beige": "beige", "marino": "navy blue",
+    "azul": "blue", "rojo": "red", "verde": "green", "amarillo": "yellow", "marron": "brown",
+    "rosa": "pink", "morado": "purple", "naranja": "orange",
+}
+TIPO_CLIP: dict[str, str] = {
+    "camiseta": "t-shirt", "camisa": "shirt", "polo": "polo shirt", "sudadera": "sweatshirt",
+    "jersey": "sweater", "chaqueta": "jacket", "vaquero": "jeans", "chino": "chinos",
+    "pantalon de traje": "suit trousers", "chandal": "sweatpants", "pantalon corto": "shorts",
+    "falda": "skirt",
 }
 
 # Descripciones en inglés de cada tipo para CLIP zero-shot (se promedian)

@@ -17,11 +17,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 
-from ..modelos import Accion, Fuente, Intencion, ObservacionVisual, Peticion
+from ..modelos import Accion, Fuente, Intencion, ObservacionVisual, Peticion, Zona
 from ..presentacion.base import Salida
 from ..recomendador.reglas import RecomendadorReglas
 from ..vision.base import FuenteVision
-from ..vocabulario import describir
+from ..vocabulario import TIPOS, describir
 from ..voz.base import EntradaVoz, Interprete
 from . import fusion
 from .contexto import Contexto
@@ -123,7 +123,13 @@ class MaquinaEstados:
             )
             return Estado.CONFIRMAR_PRENDA
 
-        self.salida.decir(f"Veo que llevas {_desc(obs)}. ¿Qué quieres que te busque?")
+        # Si también se ve con claridad la otra prenda, la nombramos para que se sepa que la sigue
+        otra = self.vision.observacion_actual(obs.zona.complementaria())
+        if otra and otra.confianza >= self.cfg.umbral_confirmacion:
+            self.salida.aviso(f"[visión] {_desc(otra)} · confianza {otra.confianza:.0%}")
+            self.salida.decir(f"Veo que llevas {_desc(obs)} y {_desc(otra)}. ¿Qué quieres que te busque?")
+        else:
+            self.salida.decir(f"Veo que llevas {_desc(obs)}. ¿Qué quieres que te busque?")
         return Estado.ESCUCHA
 
     def _confirmar_prenda(self) -> Estado:
@@ -258,6 +264,11 @@ class MaquinaEstados:
 
         intencion = self.interprete.interpretar(texto or "")
         log.info("Usuario: %r -> %s", texto, intencion)
+
+        # El intérprete con LLM dice quién ha entendido la frase, para saber cuándo se usan las reglas
+        origen = getattr(self.interprete, "ultimo_origen", None)
+        if origen:
+            self.salida.aviso(f"[intérprete] {origen}")
         if intencion.accion is Accion.DESCONOCIDA:
             self.ctx.fallos_voz += 1
             if self.ctx.fallos_voz < self.cfg.max_fallos_voz:
@@ -285,6 +296,13 @@ class MaquinaEstados:
     def _resolver_referencia(self, intencion: Intencion, siguiente: Estado) -> Estado:
         """Aplica la política de fusión cuando el usuario describe lo que lleva puesto."""
         obs = self.ctx.prenda_actual
+
+        # «Llevo un vaquero» habla de la prenda de abajo aunque la referencia fuera la de arriba,
+        # así que se compara con lo que se ve abajo y no se trata como una contradicción
+        zona_dicha = TIPOS.get(intencion.prenda_puesta_tipo or "")
+        if zona_dicha and obs and obs.zona is not zona_dicha:
+            obs = self._observacion_en(zona_dicha)
+            self._usar_como_referencia(obs)
         resultado = fusion.evaluar_correccion(
             obs, intencion, self.cfg.umbral_vision_gana, self.ctx.insistencias
         )
@@ -331,13 +349,33 @@ class MaquinaEstados:
         return None
 
     def _refrescar_prenda_actual(self) -> None:
-        """La cámara sigue funcionando: si cambia la prenda, usamos la nueva."""
+        """Elige la prenda puesta que combina con lo pedido, con lo último que ve la cámara."""
+        actual = self.ctx.prenda_actual
+        pedida = self.ctx.peticion.zona
+
+        # Si pide algo de abajo la referencia es lo de arriba, y al revés; sin zona, lo que mejor se ve
+        zona = pedida.complementaria() if pedida else None
+        if actual and actual.fuente is Fuente.USUARIO and (zona is None or actual.zona is zona):
+            return
+        if zona in self.ctx.confirmadas:
+            self._usar_como_referencia(self.ctx.confirmadas[zona])
+            return
+
+        # Si la cámara no ve bien esa zona seguimos con la referencia que había
+        obs = self.vision.observacion_actual(zona)
+        if obs and obs.confianza >= self.cfg.umbral_confirmacion:
+            self._usar_como_referencia(obs)
+
+    def _observacion_en(self, zona: Zona) -> ObservacionVisual | None:
+        """Lo que sabemos de la prenda de una zona: lo confirmado por el usuario o lo que ve la cámara."""
+        return self.ctx.confirmadas.get(zona) or self.vision.observacion_actual(zona)
+
+    def _usar_como_referencia(self, obs: ObservacionVisual | None) -> None:
+        """Cambia la prenda de referencia sin olvidar lo que el usuario confirmó de la anterior."""
         actual = self.ctx.prenda_actual
         if actual and actual.fuente is Fuente.USUARIO:
-            return
-        obs = self.vision.observacion_actual()
-        if obs and obs.confianza >= self.cfg.umbral_confirmacion:
-            self.ctx.prenda_actual = obs
+            self.ctx.confirmadas[actual.zona] = actual
+        self.ctx.prenda_actual = obs
 
     def _recomendar(self):
         return self.recomendador.recomendar(

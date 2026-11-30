@@ -22,5 +22,8 @@ class VisionSimulada:
     def detener(self) -> None:
         pass
 
-    def observacion_actual(self) -> ObservacionVisual | None:
+    def observacion_actual(self, zona: Zona | None = None) -> ObservacionVisual | None:
+        """La prenda fijada, si es de la zona pedida."""
+        if zona is not None and self._observacion and self._observacion.zona is not zona:
+            return None
         return self._observacion

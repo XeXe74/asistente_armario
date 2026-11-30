@@ -49,9 +49,11 @@ class Suavizador:
         colores = Counter(l.color for l in del_tipo if l.color)
         color = colores.most_common(1)[0][0] if colores else None
 
-        # Confianza media del modelo por la fracción de fotogramas que coinciden
+        # Confianza media del modelo por la fracción de fotogramas que coinciden en tipo y color,
+        # para que un color que cambia de un fotograma a otro también se trate como dudoso
         media = sum(l.confianza for l in del_tipo) / len(del_tipo)
-        estabilidad = votos / total
+        coinciden = colores[color] if color else votos
+        estabilidad = coinciden / total
         return ObservacionVisual(
             zona=del_tipo[0].zona,
             tipo=tipo,
