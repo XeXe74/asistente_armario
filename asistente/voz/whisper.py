@@ -1,5 +1,5 @@
-"""Voz real: pulsar para hablar (push-to-talk) y transcripción local con faster-whisper.
-En la consola se pulsa Enter, se habla y se vuelve a pulsar Enter; en la ventana se mantiene pulsado un botón.
+"""Voz real: escucha automática o pulsar para hablar, y transcripción local con faster-whisper.
+En modo automático se detecta por energía cuándo empieza y termina la frase; en modo botón se marca a mano.
 El audio se graba en memoria y Whisper lo pasa a texto.
 Nada se guarda en disco ni sale del ordenador.
 
@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import argparse
 import logging
+import queue
 import threading
+from collections import deque
 from collections.abc import Callable
 
 from ..config import cargar_config
@@ -21,6 +23,10 @@ from ..vocabulario import COLORES, TIPOS, visible
 log = logging.getLogger(__name__)
 
 FRECUENCIA = 16000
+
+# Bloques de 30 ms para decidir si hay voz
+MUESTRAS_BLOQUE = 480
+SEGUNDOS_BLOQUE = MUESTRAS_BLOQUE / FRECUENCIA
 
 # Frases que Whisper se inventa con silencio o ruido (aprendidas de subtítulos)
 ALUCINACIONES = (
@@ -48,27 +54,40 @@ class VozWhisper:
         idioma: str = "es",
         max_segundos: float = 10,
         prob_silencio: float = 0.6,
+        activacion: str = "automatica",
+        silencio_fin_s: float = 0.8,
+        factor_voz: float = 3.0,
+        energia_minima: float = 0.006,
     ):
         """Carga el modelo de Whisper (la primera vez lo descarga)."""
         from faster_whisper import WhisperModel
 
+        if activacion not in ("automatica", "boton"):
+            raise ValueError(f"voz.whisper.activacion desconocida: {activacion}")
         self._modelo = WhisperModel(modelo, device=dispositivo, compute_type=tipo_calculo)
         self._idioma = idioma
         self._max_muestras = int(max_segundos * FRECUENCIA)
         self._prob_silencio = prob_silencio
+        self.automatica = activacion == "automatica"
+        self._bloques_fin = round(silencio_fin_s / SEGUNDOS_BLOQUE)
+        self._factor_voz = factor_voz
+        self._energia_minima = energia_minima
 
         # Pista con nuestro vocabulario para que escriba bien "chino", "chándal"...
         palabras = [visible(t) for t in TIPOS] + [visible(c) for c in COLORES]
         self._pista = "Prendas y colores: " + ", ".join(palabras) + "."
 
     def escuchar(self) -> str | None:
-        """Graba una frase con push-to-talk en la consola y devuelve su transcripción."""
-        try:
-            input("  [Enter] para hablar ")
-        except EOFError:
-            return None
-
-        audio = self.grabar(lambda _maximo: _esperar_enter("  Escuchando... [Enter] para terminar "))
+        """Graba una frase desde la consola y devuelve su transcripción."""
+        if self.automatica:
+            print("  Te escucho, habla cuando quieras...", flush=True)
+            audio = self.grabar_frase(threading.Event())
+        else:
+            try:
+                input("  [Enter] para hablar ")
+            except EOFError:
+                return None
+            audio = self.grabar(lambda _maximo: _esperar_enter("  Escuchando... [Enter] para terminar "))
         if audio is None:
             return None
 
@@ -115,6 +134,78 @@ class VozWhisper:
             if not trozos:
                 return None
             return np.concatenate(trozos)[:self._max_muestras]
+
+
+    def grabar_frase(self, parar: threading.Event, al_oir: Callable[[], None] | None = None):
+        """Escucha hasta oír una frase completa y la devuelve; None si se para antes.
+
+        Mide el ruido de fondo al empezar: hay voz cuando la energía lo supera varias veces, y la
+        frase termina tras un silencio de `silencio_fin_s`.
+        """
+        import numpy as np
+        import sounddevice as sd
+
+        bloques: queue.Queue = queue.Queue()
+
+        def guardar(indata, _frames, _tiempo, estado):
+            """Callback del micrófono: pasa cada bloque al bucle de detección."""
+            if estado:
+                log.warning("Micrófono: %s", estado)
+            bloques.put(indata[:, 0].copy())
+
+        # Medio segundo antes del inicio para no cortar la primera sílaba
+        previo: deque = deque(maxlen=16)
+        frase: list = []
+        ruido: list[float] = []
+        nivel_ruido = None
+        seguidos = silencio = con_voz = 0
+
+        with sd.InputStream(
+            samplerate=FRECUENCIA, channels=1, dtype="float32",
+            blocksize=MUESTRAS_BLOQUE, callback=guardar,
+        ):
+            while not parar.is_set():
+                try:
+                    bloque = bloques.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                energia = float(np.sqrt(np.mean(bloque ** 2)))
+
+                # Los primeros 0,3 s sirven para conocer el ruido de la habitación
+                if nivel_ruido is None:
+                    ruido.append(energia)
+                    if len(ruido) >= 10:
+                        nivel_ruido = float(np.median(ruido))
+                    continue
+                umbral = max(self._energia_minima, nivel_ruido * self._factor_voz)
+
+                # Antes de hablar: se espera a 90 ms seguidos por encima del umbral
+                if not frase:
+                    previo.append(bloque)
+                    if energia > umbral:
+                        seguidos += 1
+                    else:
+                        seguidos = 0
+                        nivel_ruido = 0.95 * nivel_ruido + 0.05 * energia
+                    if seguidos >= 3:
+                        frase = list(previo)
+                        con_voz = seguidos
+                        if al_oir:
+                            al_oir()
+                    continue
+
+                # Hablando: la frase acaba con un silencio largo o al llegar al máximo
+                frase.append(bloque)
+                silencio = silencio + 1 if energia < umbral else 0
+                con_voz += energia >= umbral
+                if silencio < self._bloques_fin and len(frase) * MUESTRAS_BLOQUE < self._max_muestras:
+                    continue
+
+                # Un golpe o una tecla no llegan a 0,3 s de voz: se descartan y se sigue escuchando
+                if con_voz * SEGUNDOS_BLOQUE >= 0.3:
+                    return np.concatenate(frase)[:self._max_muestras]
+                frase, seguidos, silencio = [], 0, 0
+        return None
 
 
 def _esperar_enter(prompt: str) -> None:

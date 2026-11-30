@@ -57,8 +57,23 @@ def crear_interprete(cfg: dict[str, Any]):
     if modo == "llm":
         from asistente.voz.interprete_llm import InterpreteLLM
 
-        return InterpreteLLM(**cfg)
+        return InterpreteLLM(**cfg.get("llm", {}))
     raise ValueError(f"voz.interprete desconocido: {modo}")
+
+
+def crear_recomendador(config: dict[str, Any], catalogo, carpeta_imagenes, vision):
+    """Recomendador por reglas; con el LLM activo, añade el orden por matiz con CLIP."""
+    cfg = config.get("recomendador", {})
+    llm = config.get("voz", {}).get("interprete") == "llm"
+    if not (llm and cfg.get("matiz_clip", False)):
+        return RecomendadorReglas(catalogo)
+
+    from asistente.recomendador.matiz_clip import PuntuadorMatiz
+
+    print("Preparando la comparación de matices con CLIP...")
+    cfg_clip = config.get("vision", {}).get("yolo_clip", {})
+    puntuador = PuntuadorMatiz.desde_config(catalogo, carpeta_imagenes, vision=vision, **cfg_clip)
+    return RecomendadorReglas(catalogo, puntuador_matiz=puntuador)
 
 
 def construir(config: dict[str, Any], sin_tts: bool = False, consola: bool = False):
@@ -91,16 +106,22 @@ def construir(config: dict[str, Any], sin_tts: bool = False, consola: bool = Fal
             motor_tts=motor_tts,
             umbral_confirmacion=umbral_confirmacion,
             push_to_talk=whisper is not None,
+            escucha_automatica=whisper is not None and whisper.automatica,
         )
         salida, voz, extra = ventana, VozVentana(ventana, whisper), {"teclado": ventana.leer_texto}
     else:
         salida, extra = SalidaConsola(motor_tts=motor_tts, carpeta_imagenes=carpeta_imagenes), {}
 
+    # El intérprete con LLM avisa en la conversación cuando el modelo está cargado
+    interprete = crear_interprete(cfg_voz)
+    if hasattr(interprete, "avisar_al_cargar"):
+        interprete.avisar_al_cargar(lambda mensaje: salida.aviso(f"[intérprete] {mensaje}"))
+
     maquina = MaquinaEstados(
         vision=vision,
         voz=voz,
-        interprete=crear_interprete(cfg_voz),
-        recomendador=RecomendadorReglas(catalogo),
+        interprete=interprete,
+        recomendador=crear_recomendador(config, catalogo, carpeta_imagenes, vision),
         salida=salida,
         config=ConfigNucleo(
             umbral_confirmacion=umbral_confirmacion,
