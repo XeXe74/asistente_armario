@@ -4,13 +4,13 @@ Reglas: zona complementaria, armonía de color y formalidad. Si ninguna prenda
 cumple todas las restricciones se relajan de una en una, en el orden de
 `ORDEN_RELAJACION`, y se informa de cuáles se han relajado.
 
-CLIP se usará solo para puntuar el matiz pedido por voz frente a la imagen de
-cada prenda (`_puntuar_matiz`), nunca para decidir compatibilidad.
+CLIP solo puntúa el matiz pedido por voz frente a la imagen de cada prenda
+(`PuntuadorMatiz`), nunca decide la compatibilidad.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from ..modelos import ObservacionVisual, Peticion, Prenda, Sugerencia
 from ..vocabulario import NOMBRES_FORMALIDAD, describir, visible
@@ -54,8 +54,13 @@ def armonia(color_puesta: str | None, prenda: Prenda) -> tuple[int, str]:
 
 
 class RecomendadorReglas:
-    def __init__(self, catalogo: Iterable[Prenda]):
+    def __init__(
+        self,
+        catalogo: Iterable[Prenda],
+        puntuador_matiz: Callable[[Prenda, str], float] | None = None,
+    ):
         self._catalogo = list(catalogo)
+        self._puntuador_matiz = puntuador_matiz
 
     def recomendar(
         self,
@@ -91,13 +96,13 @@ class RecomendadorReglas:
         activas = {
             nombre for nombre, valor in (
                 ("tipo", peticion.tipo),
-                ("color", peticion.color),
+                ("color", peticion.color or peticion.evitar_color),
                 ("formalidad", peticion.formalidad),
             )
             if valor is not None and nombre not in relajadas
         }
         # Si el usuario pide un color explícito, manda su elección sobre la armonía
-        if "color" not in activas and "armonia" not in relajadas:
+        if not ("color" in activas and peticion.color) and "armonia" not in relajadas:
             activas.add("armonia")
         return activas
 
@@ -105,7 +110,9 @@ class RecomendadorReglas:
     def _cumple(p: Prenda, puesta: ObservacionVisual, peticion: Peticion, activas: set[str]) -> bool:
         if "tipo" in activas and p.tipo != peticion.tipo:
             return False
-        if "color" in activas and p.color != peticion.color:
+        if "color" in activas and peticion.color and p.color != peticion.color:
+            return False
+        if "color" in activas and p.color == peticion.evitar_color:
             return False
         if "formalidad" in activas and p.formalidad != peticion.formalidad:
             return False
@@ -114,17 +121,22 @@ class RecomendadorReglas:
         return True
 
     def _puntuar(self, p: Prenda, puesta: ObservacionVisual, peticion: Peticion) -> tuple:
+        """Orden de preferencia entre prendas válidas; con matiz, manda el parecido."""
         cercania = -abs(p.formalidad - peticion.formalidad) if peticion.formalidad else 0
-        return (armonia(puesta.color, p)[0], cercania, self._puntuar_matiz(p, peticion))
+        calidad = armonia(puesta.color, p)[0]
+        if self._usa_matiz(peticion):
+            return (round(self._puntuador_matiz(p, peticion.matiz), 3), calidad, cercania)
+        return (calidad, cercania)
 
-    @staticmethod
-    def _puntuar_matiz(p: Prenda, peticion: Peticion) -> float:
-        # TODO: similitud CLIP entre el texto del matiz pedido y la imagen de la prenda.
-        return 0.0
+    def _usa_matiz(self, peticion: Peticion) -> bool:
+        """Indica si hay matiz pedido y un puntuador con el que compararlo."""
+        return bool(peticion.matiz and self._puntuador_matiz)
 
-    @staticmethod
-    def _motivo(p: Prenda, puesta: ObservacionVisual, peticion: Peticion, activas: set[str]) -> str:
-        if "color" in activas:
+    def _motivo(
+        self, p: Prenda, puesta: ObservacionVisual, peticion: Peticion, activas: set[str]
+    ) -> str:
+        """Explica en una frase por qué se sugiere la prenda."""
+        if "color" in activas and peticion.color:
             color = f"es de color {visible(p.color)}, como pediste"
         else:
             color = armonia(puesta.color, p)[1]
@@ -133,4 +145,7 @@ class RecomendadorReglas:
             estilo = f"Tiene el estilo {estilo} que buscabas."
         else:
             estilo = f"Su estilo es {estilo}."
-        return f"Va con tu {describir(puesta.tipo, puesta.color)}: {color}. {estilo}"
+        motivo = f"Va con tu {describir(puesta.tipo, puesta.color)}: {color}. {estilo}"
+        if self._usa_matiz(peticion):
+            motivo += " De tu armario, es la que más se parece a lo que has descrito."
+        return motivo

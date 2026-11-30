@@ -42,6 +42,21 @@ class TestRecomendador(unittest.TestCase):
         todas = {p.id for p in CATALOGO}
         self.assertIsNone(self.r.recomendar(CAMISETA_ROJA, Peticion(), excluir=todas))
 
+    def test_evita_color(self):
+        s = self.r.recomendar(CAMISETA_ROJA, Peticion(formalidad=3, evitar_color="negro"))
+        self.assertNotEqual(s.prenda.color, "negro")
+        self.assertIn("el estilo", s.restricciones_relajadas)
+
+    def test_matiz_ordena_las_validas(self):
+        # El puntuador falso prefiere el chino: con matiz, gana aunque el vaquero combine mejor
+        puntuar = lambda prenda, matiz: 1.0 if prenda.id == "c" else 0.0
+        r = RecomendadorReglas(CATALOGO, puntuador_matiz=puntuar)
+        camisa_roja = ObservacionVisual(Zona.SUPERIOR, "camisa", "rojo", 0.9)
+        self.assertEqual(r.recomendar(camisa_roja, Peticion()).prenda.id, "v")
+        s = r.recomendar(camisa_roja, Peticion(matiz="light trousers"))
+        self.assertEqual(s.prenda.id, "c")
+        self.assertIn("lo que has descrito", s.motivo)
+
     def test_motivo_explica(self):
         s = self.r.recomendar(CAMISETA_ROJA, Peticion(formalidad=3))
         self.assertEqual(s.prenda.id, "t")
