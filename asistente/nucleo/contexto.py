@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ..modelos import Accion, Intencion, ObservacionVisual, Peticion, Sugerencia
+from ..modelos import Accion, Intencion, ObservacionVisual, Peticion, Sugerencia, Zona
 from ..vocabulario import TIPOS
 
 FORMALIDAD_POR_DEFECTO = 2
@@ -12,7 +12,10 @@ FORMALIDAD_POR_DEFECTO = 2
 
 @dataclass
 class Contexto:
+    # Prenda puesta con la que se combina lo que se pide (la de arriba o la de abajo)
     prenda_actual: ObservacionVisual | None = None
+    # Lo que el usuario ya confirmó o corrigió de cada zona, para no perderlo al cambiar de referencia
+    confirmadas: dict[Zona, ObservacionVisual] = field(default_factory=dict)
     peticion: Peticion = field(default_factory=Peticion)
     peticion_hecha: bool = False
     # Historial para adaptar las respuestas: no repetir lo que ya rechazó
@@ -44,6 +47,14 @@ class Contexto:
 
         if intencion.color:
             p.color = intencion.color
+            if p.evitar_color == intencion.color:
+                p.evitar_color = None
+        if intencion.evitar_color:
+            p.evitar_color = intencion.evitar_color
+            if p.color == intencion.evitar_color:
+                p.color = None
+        if intencion.matiz:
+            p.matiz = intencion.matiz
         if intencion.formalidad:
             p.formalidad = intencion.formalidad
         if intencion.ajuste_formalidad:

@@ -71,6 +71,13 @@ class Intencion:
     color: str | None = None
     formalidad: int | None = None       # 1 informal, 2 intermedio, 3 formal
     ajuste_formalidad: int = 0          # -1 "más informal", +1 "más formal"
+
+    # Color que el usuario no quiere ("algo que no sea negro")
+    evitar_color: str | None = None
+
+    # Descripción libre en inglés del aspecto pedido, para compararla con CLIP
+    matiz: str | None = None
+
     # Lo que el usuario dice que lleva puesto (para CORREGIR)
     prenda_puesta_tipo: str | None = None
     prenda_puesta_color: str | None = None
@@ -87,6 +94,8 @@ class Peticion:
     tipo: str | None = None
     color: str | None = None
     formalidad: int | None = None
+    evitar_color: str | None = None
+    matiz: str | None = None
 
 
 @dataclass(frozen=True)
