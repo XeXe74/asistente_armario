@@ -32,6 +32,13 @@ class TestInterpreteReglas(unittest.TestCase):
         self.assertIs(r.zona, Zona.INFERIOR)
         self.assertIsNone(r.prenda_puesta_tipo)
 
+    def test_zona_tras_el_con(self):
+        # «Parte de arriba» tras el «con» es lo que lleva; un «arriba» suelto es lo que pide
+        self.assertIs(self.i.interpretar("¿Qué me pongo con esta parte de arriba?").zona, Zona.INFERIOR)
+        self.assertIs(self.i.interpretar("y con ese pantalón ¿qué me pongo arriba?").zona, Zona.SUPERIOR)
+        self.assertIs(self.i.interpretar("¿Qué me pongo con este pantalón?").zona, Zona.SUPERIOR)
+        self.assertIs(self.i.interpretar("¿qué me pongo con los pantalones que llevo?").zona, Zona.SUPERIOR)
+
     def test_referencia_a_lo_puesto_tras_con(self):
         r = self.i.interpretar("¿qué pantalón va con mi camisa roja?")
         self.assertIs(r.zona, Zona.INFERIOR)

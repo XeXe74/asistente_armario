@@ -3,6 +3,8 @@
   "frases": [
     {"frase": "¿Qué pantalón va con esto?", "accion": "pedir", "zona": "inferior"},
     {"frase": "¿Qué va con esta sudadera?", "accion": "pedir", "prenda_puesta_tipo": "sudadera"},
+    {"frase": "¿Qué me pongo con esta parte de arriba?", "accion": "pedir", "zona": "inferior"},
+    {"frase": "¿Qué me pongo con este pantalón?", "accion": "pedir", "zona": "superior"},
     {"frase": "¿Qué va con esta sudadera blanca?", "accion": "pedir", "zona": null, "tipo": null, "prenda_puesta_tipo": "sudadera", "prenda_puesta_color": "blanco"},
     {"frase": "¿Qué parte me recomiendas para esta prenda?", "accion": "pedir"},
     {"frase": "Qué parte me recomineds para esta prenda?", "accion": "pedir|matizar"},

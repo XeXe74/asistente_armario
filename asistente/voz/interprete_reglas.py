@@ -42,6 +42,13 @@ CONFIRMAR_INICIO = (
 # Las acciones que terminan la conversación solo se aceptan con una palabra suelta en frases así de cortas
 MAX_PALABRAS_FINAL = 3
 NEGAR = ("no", "incorrecto", "tampoco", "no me gusta", "nop")
+# Tras el «con», estas expresiones describen la prenda puesta y un «arriba» suelto, la pedida
+ZONA_SUELTA = {"arriba": Zona.SUPERIOR, "abajo": Zona.INFERIOR}
+ZONA_PUESTA = {
+    **{frase: zona for frase, zona in ZONAS_GENERICAS.items() if frase not in ZONA_SUELTA},
+    "lo de arriba": Zona.SUPERIOR,
+    "lo de abajo": Zona.INFERIOR,
+}
 # Rechazos claros aunque no estén al principio de una frase larga
 NEGAR_CLARO = ("no me gusta", "no me convence", "esa no", "ese no", "tampoco")
 # Palabras que indican que la frase habla de ropa aunque no nombre ninguna prenda. Sin «esta»
@@ -177,10 +184,12 @@ class InterpreteReglas:
 
         tipo = buscar_frase(pedido, SINONIMOS_TIPO)
         zona: Zona | None = TIPOS[tipo] if tipo else buscar_frase(pedido, ZONAS_GENERICAS)
-        # «Arriba» y «abajo» nunca describen lo que lleva, así que valen también tras el «con»:
-        # «y con ese pantalón, ¿qué me pongo arriba?»
+        # Tras el «con», lo que nombra una zona es lo que lleva y se pide la otra («con este
+        # pantalón», «con esta parte de arriba»); solo un «arriba» o «abajo» suelto es lo que
+        # pide: «y con ese pantalón, ¿qué me pongo arriba?»
         if zona is None and referencia:
-            zona = buscar_frase(referencia, {k: v for k, v in ZONAS_GENERICAS.items() if "arriba" in k or "abajo" in k})
+            puesta = buscar_frase(referencia, ZONA_PUESTA)
+            zona = puesta.complementaria() if puesta else buscar_frase(referencia, ZONA_SUELTA)
         color = buscar_frase(pedido, SINONIMOS_COLOR)
         ajuste = -1 if contiene(t, MAS_INFORMAL) else 1 if contiene(t, MAS_FORMAL) else 0
         formalidad = None
@@ -199,6 +208,9 @@ class InterpreteReglas:
 
         if contiene(t, OTRA):
             return con(Accion.OTRA)
+        # «Me quedo con este pantalón» nombra una prenda pero acepta, no pide
+        if contiene(t, CONFIRMAR_CLARO) and not contiene(t, PEDIR):
+            return Intencion(Accion.CONFIRMAR, texto)
         if zona or contiene(t, PEDIR):
             return con(Accion.PEDIR)
         if hay_restricciones:
