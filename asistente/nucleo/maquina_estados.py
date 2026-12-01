@@ -221,6 +221,16 @@ class MaquinaEstados:
             self.ctx.menciona_sugerencia = True
             intencion = replace(intencion, prenda_puesta_tipo=None, prenda_puesta_color=None)
 
+        # Lo señalado con «ese» vale durante toda la petición («otra», «algo más informal») y se
+        # olvida con una petición nueva
+        if self.ctx.menciona_sugerencia:
+            p = self.ctx.ultima_sugerencia.prenda
+            self.ctx.referencia_sugerida = ObservacionVisual(
+                zona=p.zona, tipo=p.tipo, color=p.color, confianza=1.0, fuente=Fuente.SUGERENCIA
+            )
+        elif accion is Accion.PEDIR:
+            self.ctx.referencia_sugerida = None
+
         # PEDIR, MATIZAR, OTRA, o NEGAR tras una sugerencia
         if hay_sugerencia and accion in (Accion.OTRA, Accion.NEGAR, Accion.MATIZAR):
             self.ctx.rechazar_ultima()
@@ -355,6 +365,8 @@ class MaquinaEstados:
 
     def _resolver_referencia(self, intencion: Intencion, siguiente: Estado) -> Estado:
         """Aplica la política de fusión cuando el usuario describe lo que lleva puesto."""
+        # Si describe lo que lleva, deja de combinarse con la prenda sugerida
+        self.ctx.referencia_sugerida = None
         obs = self.ctx.prenda_actual
 
         # «Llevo un vaquero» habla de la prenda de abajo aunque la referencia fuera la de arriba,
@@ -428,14 +440,11 @@ class MaquinaEstados:
     def _refrescar_prenda_actual(self) -> None:
         """Elige con qué se combina lo pedido: «ese» es lo sugerido y, si no, lo que lleva puesto."""
         pedida = self.ctx.peticion.zona
-        ultima = self.ctx.ultima_sugerencia
 
-        # «¿Y con ese pantalón…?»: la prenda que se acaba de sugerir, si no es de la zona que se pide
-        if self.ctx.menciona_sugerencia and ultima is not None and ultima.prenda.zona is not pedida:
-            p = ultima.prenda
-            self.ctx.prenda_actual = ObservacionVisual(
-                zona=p.zona, tipo=p.tipo, color=p.color, confianza=1.0, fuente=Fuente.SUGERENCIA
-            )
+        # «¿Y con ese pantalón…?»: la prenda sugerida que se señaló, si no es de la zona que se pide
+        referencia = self.ctx.referencia_sugerida
+        if referencia is not None and referencia.zona is not pedida:
+            self.ctx.prenda_actual = referencia
             return
 
         # Si pide algo de abajo la referencia es lo de arriba, y al revés

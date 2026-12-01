@@ -30,6 +30,8 @@ class Contexto:
     num_peticion: int = 0
     # La última frase señala con «ese» o «esa» la prenda sugerida
     menciona_sugerencia: bool = False
+    # Prenda sugerida que se señaló con «ese» y con la que se combina hasta la siguiente petición
+    referencia_sugerida: ObservacionVisual | None = None
     # Zona de la que falta saber qué lleva para poder combinar (se le está preguntando)
     zona_pendiente: Zona | None = None
     peticion: Peticion = field(default_factory=Peticion)

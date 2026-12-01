@@ -259,6 +259,37 @@ class TestExplicaciones(unittest.TestCase):
         self.assertNotIn("no he tenido en cuenta el estilo", salida.todo())
 
 
+class TestHallazgosDeLaPrueba(unittest.TestCase):
+    """Fallos vistos en los registros de las sesiones con usuarios."""
+
+    def vision(self, arriba: str) -> VisionFija:
+        """Arriba se ve bien; el pantalón, mal (sale como un pantalón de traje morado poco seguro)."""
+        return VisionFija(
+            ObservacionVisual(Zona.SUPERIOR, arriba, "negro", 0.9),
+            ObservacionVisual(Zona.INFERIOR, "pantalon de traje", "morado", 0.4),
+        )
+
+    def test_mas_informal_sigue_combinando_con_el_pantalon_sugerido(self):
+        # P3: tras «¿y con ese pantalón?», «algo más informal» le preguntaba por su pantalón
+        maquina, salida = crear_maquina(
+            ["¿qué me recomiendas con este jersey?", "¿y con ese pantalón?", "algo más informal"],
+            vision=self.vision("jersey"),
+        )
+        maquina.ejecutar()
+
+        self.assertNotIn("necesito saber qué llevas abajo", salida.todo())
+        self.assertEqual(len(salida.sugerencias), 3)
+        self.assertIn("que te he propuesto", salida.sugerencias[2].motivo)
+
+    def test_al_corregir_no_hereda_el_color_de_otra_zona(self):
+        # P2: la cámara dudaba del pantalón morado y al decir «este jersey» salió «jersey morado»
+        maquina, salida = crear_maquina(
+            ["¿qué me pongo con este pantalón?", "¿qué me pongo con este jersey?"], vision=self.vision("chaqueta")
+        )
+        maquina.ejecutar()
+        self.assertNotIn("jersey morado", salida.todo())
+
+
 class TestConLLM(unittest.TestCase):
     def test_ocasion_y_negacion_con_llm(self):
         frase_boda = "tengo una boda, ¿qué me pongo abajo?"
