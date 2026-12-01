@@ -26,6 +26,7 @@ class Fuente(str, Enum):
 
     VISION = "vision"
     USUARIO = "usuario"  # confirmada o corregida por voz/teclado
+    SUGERENCIA = "sugerencia"  # prenda que el asistente acaba de proponer, para montar el conjunto
 
 
 @dataclass(frozen=True)

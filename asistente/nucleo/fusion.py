@@ -39,7 +39,7 @@ def evaluar_correccion(
     umbral_vision_gana: float,
     insistencias: int,
 ) -> ResultadoFusion:
-    if obs is None or obs.fuente is Fuente.USUARIO:
+    if obs is None or obs.fuente in (Fuente.USUARIO, Fuente.SUGERENCIA):
         return ResultadoFusion.ACEPTAR_USUARIO
     if not contradice(obs, intencion):
         return ResultadoFusion.SIN_CONFLICTO

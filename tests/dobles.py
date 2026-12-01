@@ -40,6 +40,20 @@ class VisionFija:
         return mas_visible(list(self._por_zona.values()), Zona.SUPERIOR)
 
 
+class VisionQueSeAclara(VisionFija):
+    """Al principio ve una prenda dudosa (el usuario se está colocando) y después la buena."""
+
+    def __init__(self, dudosa: ObservacionVisual, buena: ObservacionVisual, consultas_dudosas: int):
+        super().__init__(buena)
+        self._dudosa, self._restantes = dudosa, consultas_dudosas
+
+    def observacion_actual(self, zona: Zona | None = None) -> ObservacionVisual | None:
+        if self._restantes > 0:
+            self._restantes -= 1
+            return self._dudosa
+        return super().observacion_actual(zona)
+
+
 class SalidaRegistro:
     def __init__(self):
         self.dichos: list[str] = []
@@ -66,6 +80,7 @@ def crear_maquina(
     teclado: list[str] | None = None,
     interprete=None,
     vision=None,
+    intentos_captura: int = 1,
 ) -> tuple[MaquinaEstados, SalidaRegistro]:
     salida = SalidaRegistro()
     pendientes_teclado = list(teclado or [])
@@ -75,7 +90,7 @@ def crear_maquina(
         interprete=interprete or InterpreteReglas(),
         recomendador=RecomendadorReglas(cargar_catalogo(ruta_proyecto("tests/datos/catalogo_prueba.json"))),
         salida=salida,
-        config=ConfigNucleo(intentos_captura=1, espera_captura_s=0),
+        config=ConfigNucleo(intentos_captura=intentos_captura, espera_captura_s=0),
         teclado=lambda _prompt: pendientes_teclado.pop(0) if pendientes_teclado else "salir",
     )
     return maquina, salida

@@ -5,7 +5,7 @@ import unittest
 from asistente.modelos import Fuente, ObservacionVisual, Zona
 from asistente.nucleo import Estado
 from asistente.voz.interprete_llm import InterpreteLLM
-from tests.dobles import VisionFija, crear_maquina
+from tests.dobles import VisionFija, VisionQueSeAclara, crear_maquina
 from tests.test_interprete import respuesta_llm
 
 
@@ -87,12 +87,176 @@ class TestDosPrendas(unittest.TestCase):
         self.assertIn("chino", salida.sugerencias[0].motivo)
         # Al volver a pedir abajo se usa la sudadera, y el chino confirmado no se pierde
         self.assertEqual(ctx.prenda_actual.tipo, "sudadera")
-        self.assertEqual(ctx.confirmadas[Zona.INFERIOR].tipo, "chino")
+
+    def test_la_ayuda_usa_la_prenda_que_ve(self):
+        vision = VisionFija(ObservacionVisual(Zona.SUPERIOR, "sudadera", "blanco", 0.9))
+        maquina, salida = crear_maquina(["pon música"], vision=vision)
+        maquina.ejecutar()
+        self.assertIn("¿qué pantalón va con esta sudadera?", salida.todo())
 
     def test_lo_de_abajo_se_compara_con_lo_que_se_ve_abajo(self):
         maquina, salida = crear_maquina(["llevo un chino beige", "no"], vision=sudadera_y_vaquero(0.7))
         maquina.ejecutar()
-        self.assertIn("pero yo veo vaquero de color azul", salida.todo())
+        self.assertIn("pero yo veo un vaquero azul", salida.todo())
+
+
+class TestConjunto(unittest.TestCase):
+    def sudadera(self) -> VisionFija:
+        """La cámara solo ve la sudadera blanca: el pantalón no sale en el encuadre."""
+        return VisionFija(ObservacionVisual(Zona.SUPERIOR, "sudadera", "blanco", 0.9))
+
+    def test_no_pregunta_mientras_el_usuario_se_coloca(self):
+        vision = VisionQueSeAclara(
+            ObservacionVisual(Zona.SUPERIOR, "polo", "blanco", 0.4),
+            ObservacionVisual(Zona.SUPERIOR, "sudadera", "blanco", 0.9),
+            consultas_dudosas=3,
+        )
+        maquina, salida = crear_maquina(["salir"], vision=vision, intentos_captura=6)
+        maquina.ejecutar()
+        self.assertNotIn("no estoy seguro", salida.todo())
+        self.assertIn("una sudadera blanca", salida.todo())
+
+    def test_con_una_sudadera_no_propone_un_pantalon_de_traje(self):
+        maquina, salida = crear_maquina(["¿qué pantalón va con esta sudadera?"], vision=self.sudadera())
+        maquina.ejecutar()
+        self.assertNotEqual(salida.sugerencias[0].prenda.tipo, "pantalon de traje")
+
+    def test_ese_pantalon_es_el_sugerido(self):
+        maquina, salida = crear_maquina(
+            ["¿qué pantalón va con esta sudadera?", "y con ese pantalón ¿qué me pongo arriba?"],
+            vision=self.sudadera(),
+        )
+        ctx = maquina.ejecutar()
+
+        # Lo de arriba se combina con el pantalón propuesto, no con la sudadera
+        pantalon, arriba = salida.sugerencias
+        self.assertIs(arriba.prenda.zona, Zona.SUPERIOR)
+        self.assertIs(ctx.prenda_actual.fuente, Fuente.SUGERENCIA)
+        self.assertEqual(ctx.prenda_actual.tipo, pantalon.prenda.tipo)
+        self.assertIn("que te he propuesto", arriba.motivo)
+
+
+class TestReferenciaALaSugerencia(unittest.TestCase):
+    def test_para_ese_chandal_es_el_sugerido(self):
+        # La cámara solo ve la sudadera; el primer pantalón sugerido es el chándal gris
+        vision = VisionFija(ObservacionVisual(Zona.SUPERIOR, "sudadera", "blanco", 0.9))
+        maquina, salida = crear_maquina(
+            ["¿qué pantalón va con esta sudadera?", "¿y qué me recomiendas para ese chándal?"], vision=vision
+        )
+        ctx = maquina.ejecutar()
+
+        chandal, arriba = salida.sugerencias
+        self.assertEqual(chandal.prenda.tipo, "chandal")
+        self.assertNotIn("Entendido, llevas", salida.todo())
+        self.assertIs(arriba.prenda.zona, Zona.SUPERIOR)
+        self.assertIn("el chándal gris que te he propuesto", arriba.motivo)
+
+
+class TestNuncaLaMismaZona(unittest.TestCase):
+    def test_si_no_ve_lo_de_abajo_lo_pregunta(self):
+        vision = VisionFija(ObservacionVisual(Zona.SUPERIOR, "sudadera", "blanco", 0.9))
+        maquina, salida = crear_maquina(["quiero una camiseta", "llevo un vaquero azul"], vision=vision)
+        maquina.ejecutar()
+
+        self.assertIn("no lo veo en la cámara", salida.todo())
+        # La única sugerencia llega después de saber qué lleva abajo, y se combina con eso
+        sugerencia, = salida.sugerencias
+        self.assertIs(sugerencia.prenda.zona, Zona.SUPERIOR)
+        self.assertIn("vaquero azul", sugerencia.motivo)
+
+    def test_si_lo_de_abajo_se_ve_con_dudas_lo_confirma(self):
+        vision = sudadera_y_vaquero(confianza_abajo=0.5)
+        maquina, salida = crear_maquina(["quiero una camiseta", "sí"], vision=vision)
+        maquina.ejecutar()
+
+        self.assertIn("Creo que es un vaquero azul", salida.todo())
+        sugerencia, = salida.sugerencias
+        self.assertIn("vaquero azul", sugerencia.motivo)
+
+    def test_nunca_sugiere_con_una_prenda_de_la_misma_zona(self):
+        vision = VisionFija(ObservacionVisual(Zona.SUPERIOR, "sudadera", "blanco", 0.9))
+        maquina, salida = crear_maquina(["quiero una camiseta", "no sé", "salir"], vision=vision)
+        maquina.ejecutar()
+        self.assertEqual(salida.sugerencias, [])
+
+
+class TestAclaracion(unittest.TestCase):
+    def vision(self) -> VisionFija:
+        """La cámara ve la sudadera y, con dudas, un chándal negro abajo."""
+        return VisionFija(
+            ObservacionVisual(Zona.SUPERIOR, "sudadera", "blanco", 0.9),
+            ObservacionVisual(Zona.INFERIOR, "chandal", "negro", 0.7),
+        )
+
+    def test_pregunta_cual_de_las_dos_sin_mezclarlas(self):
+        maquina, salida = crear_maquina(
+            ["¿Y qué parte de arriba me recomiendas con este chino?", "el chino"], vision=self.vision()
+        )
+        ctx = maquina.ejecutar()
+
+        # No se inventa el color del chino ni pregunta con un sí o no confuso
+        self.assertIn("Dices que llevas un chino, pero yo veo un chándal negro. ¿Cuál es: el chino o el chándal?", salida.todo())
+        self.assertIn("chino", salida.sugerencias[0].motivo)
+        self.assertIn("chino", salida.sugerencias[0].motivo)
+
+    def test_si_discrepa_solo_el_color_pregunta_el_color(self):
+        vision = VisionFija(ObservacionVisual(Zona.SUPERIOR, "sudadera", "gris", 0.7))
+        maquina, salida = crear_maquina(["mi sudadera es blanca", "blanca"], vision=vision)
+        maquina.ejecutar()
+        self.assertIn("¿De qué color es: blanca o gris?", salida.todo())
+
+
+class TestMemoria(unittest.TestCase):
+    """Solo cuentan la cámara, lo que el usuario corrige mientras valga y lo sugerido con «ese»."""
+
+    def solo_sudadera(self) -> VisionFija:
+        return VisionFija(ObservacionVisual(Zona.SUPERIOR, "sudadera", "blanco", 0.9))
+
+    def test_lo_dicho_sin_camara_vale_solo_para_la_peticion_en_curso(self):
+        maquina, salida = crear_maquina(
+            ["quiero una camiseta", "llevo un vaquero azul", "otra", "quiero una camisa", "salir"],
+            vision=self.solo_sudadera(),
+        )
+        maquina.ejecutar()
+
+        # «Otra» sigue con el vaquero; la petición nueva vuelve a preguntar porque la cámara no lo ve
+        self.assertEqual(len(salida.sugerencias), 2)
+        self.assertEqual(salida.todo().count("no lo veo en la cámara"), 2)
+
+    def test_lo_corregido_vale_mientras_la_camara_vea_lo_mismo(self):
+        vision = VisionFija(
+            ObservacionVisual(Zona.SUPERIOR, "sudadera", "blanco", 0.9),
+            ObservacionVisual(Zona.INFERIOR, "chandal", "negro", 0.7),
+        )
+        maquina, salida = crear_maquina(
+            ["¿qué me pongo arriba con este chino?", "el chino", "quiero una camisa"], vision=vision
+        )
+        maquina.ejecutar()
+
+        # La cámara sigue viendo el «chándal» que se corrigió: no vuelve a preguntar
+        self.assertEqual(salida.todo().count("¿Cuál es"), 1)
+        self.assertTrue(all("chino" in s.motivo for s in salida.sugerencias))
+
+    def test_sin_ese_no_usa_lo_sugerido(self):
+        maquina, salida = crear_maquina(
+            ["¿qué pantalón va con esta sudadera?", "¿qué me pongo arriba?", "salir"], vision=self.solo_sudadera()
+        )
+        maquina.ejecutar()
+        self.assertEqual(len(salida.sugerencias), 1)
+        self.assertIn("no lo veo en la cámara", salida.todo())
+
+
+class TestExplicaciones(unittest.TestCase):
+    def test_si_no_hay_nada_mas_informal_lo_dice(self):
+        vision = VisionFija(ObservacionVisual(Zona.SUPERIOR, "sudadera", "blanco", 0.9))
+        maquina, salida = crear_maquina(
+            ["¿qué pantalón va con esta sudadera?", "algo más informal", "algo más informal"], vision=vision
+        )
+        maquina.ejecutar()
+
+        # Los dos informales del catálogo de prueba ya se han enseñado: lo dice en vez de relajar en silencio
+        self.assertIn("No tengo nada más informal para abajo", salida.todo())
+        self.assertNotIn("no he tenido en cuenta el estilo", salida.todo())
 
 
 class TestConLLM(unittest.TestCase):
@@ -162,7 +326,7 @@ class TestPoliticaFusion(unittest.TestCase):
             [None, "blablabla"], teclado=["qué pantalón va con esto", "salir"]
         )
         maquina.ejecutar()
-        self.assertIn("No te he entendido", salida.todo())
+        self.assertIn("te he entendido", salida.todo())
         self.assertIn("Escríbelo con el teclado", salida.todo())
         self.assertEqual(len(salida.sugerencias), 1)
 

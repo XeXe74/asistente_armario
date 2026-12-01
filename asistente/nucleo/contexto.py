@@ -11,11 +11,27 @@ FORMALIDAD_POR_DEFECTO = 2
 
 
 @dataclass
+class Correccion:
+    """Lo que el usuario dice que lleva en una zona y hasta cuándo vale."""
+
+    prenda: ObservacionVisual
+    # Tipo que veía la cámara al corregirla: mientras lo siga viendo, la corrección vale
+    visto: str | None
+    # Petición en la que se usó por primera vez: si la cámara deja de verlo, solo vale en esa
+    peticion: int | None = None
+
+
+@dataclass
 class Contexto:
     # Prenda puesta con la que se combina lo que se pide (la de arriba o la de abajo)
     prenda_actual: ObservacionVisual | None = None
-    # Lo que el usuario ya confirmó o corrigió de cada zona, para no perderlo al cambiar de referencia
-    confirmadas: dict[Zona, ObservacionVisual] = field(default_factory=dict)
+    # Lo que el usuario ha corregido de cada zona y el número de la petición en curso
+    correcciones: dict[Zona, Correccion] = field(default_factory=dict)
+    num_peticion: int = 0
+    # La última frase señala con «ese» o «esa» la prenda sugerida
+    menciona_sugerencia: bool = False
+    # Zona de la que falta saber qué lleva para poder combinar (se le está preguntando)
+    zona_pendiente: Zona | None = None
     peticion: Peticion = field(default_factory=Peticion)
     peticion_hecha: bool = False
     # Historial para adaptar las respuestas: no repetir lo que ya rechazó
@@ -26,6 +42,9 @@ class Contexto:
     fallos_voz: int = 0
     insistencias: int = 0
     correccion_pendiente: Intencion | None = None
+    pregunta_aclaracion: str = ""
+    # Último ajuste de estilo pedido (-1 más informal, 1 más formal), para explicar si no lo hay
+    ajuste: int = 0
 
     def rechazar_ultima(self) -> None:
         if self.ultima_sugerencia:
@@ -35,6 +54,7 @@ class Contexto:
         """Una petición nueva reinicia las restricciones; un matiz las modifica."""
         if intencion.accion is Accion.PEDIR:
             self.peticion = Peticion()
+            self.num_peticion += 1
         p = self.peticion
 
         if intencion.tipo:
@@ -55,6 +75,7 @@ class Contexto:
                 p.color = None
         if intencion.matiz:
             p.matiz = intencion.matiz
+        self.ajuste = intencion.ajuste_formalidad
         if intencion.formalidad:
             p.formalidad = intencion.formalidad
         if intencion.ajuste_formalidad:

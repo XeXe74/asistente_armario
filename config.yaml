@@ -10,7 +10,7 @@ catalogo:
 vision:
   modo: yolo_clip           # simulada | yolo_clip
   camara: 0                 # índice de la webcam para OpenCV
-  intentos_captura: 5       # consultas a la visión antes de preguntar al usuario
+  intentos_captura: 16      # consultas a la visión antes de preguntar (al arrancar, la webcam tarda en abrirse)
   espera_captura_s: 0.5
   # Visión real. Los pesos de YOLO se descargan solos la primera vez en pesos/.
   yolo_clip:
