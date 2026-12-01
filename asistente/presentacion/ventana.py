@@ -312,6 +312,8 @@ class Ventana:
         # Con la escucha automática el micrófono se puede pausar para hablar con otras personas
         self._microfono = threading.Event()
         self._microfono.set()
+        # Cómo llegó la última frase (voz, escrito o atajo), para el registro de la prueba con usuarios
+        self.ultima_entrada: str | None = None
         self._hilo: threading.Thread | None = None
         self._cerrando = False
 
@@ -602,7 +604,7 @@ class Ventana:
         tk.Label(atajos, text="PRUEBA A DECIR", bg=PALETA["tarjeta"], fg=PALETA["tenue"],
                  font=self._letras["mini_negrita"]).pack(side="left", padx=(4, 10))
         for frase in ATAJOS:
-            Boton(atajos, frase, lambda f=frase: self._enviar_texto(f), letra=self._letras["mini_negrita"], alto=30,
+            Boton(atajos, frase, lambda f=frase: self._enviar_texto(f, "atajo"), letra=self._letras["mini_negrita"], alto=30,
                   relleno=PALETA["elevado"], encima=PALETA["borde"], tinta=PALETA["texto"]).pack(side="left", padx=4)
 
         fila = tk.Frame(interior, bg=PALETA["tarjeta"])
@@ -656,8 +658,9 @@ class Ventana:
         else:
             self._pista.place(x=10, rely=0.5, anchor="w")
 
-    def _enviar_texto(self, texto: str) -> None:
+    def _enviar_texto(self, texto: str, entrada: str = "escrito") -> None:
         """Manda una frase al diálogo como si se hubiera escrito."""
+        self.ultima_entrada = entrada
         self._anadir("Tú", texto, "usuario")
         self._eventos.put(("texto", texto))
 
@@ -859,6 +862,7 @@ class VozVentana:
         # Mantener pulsado para hablar: se graba hasta soltar el botón
         audio = self._whisper.grabar(self._ventana.esperar_soltar)
         texto = self._whisper.transcribir(audio) if audio is not None else None
+        self._ventana.ultima_entrada = "voz"
         self._ventana.mostrar_usuario(texto or "(no te he oído)")
         return texto
 
@@ -873,6 +877,7 @@ class VozVentana:
             self._ventana.estado("Transcribiendo...")
             texto = self._whisper.transcribir(dato)
             if texto:
+                self._ventana.ultima_entrada = "voz"
                 self._ventana.mostrar_usuario(texto)
                 return texto
 
