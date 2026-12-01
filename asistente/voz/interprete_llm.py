@@ -21,7 +21,7 @@ from ..vocabulario import (
     contiene,
     normalizar,
 )
-from .interprete_reglas import InterpreteReglas
+from .interprete_reglas import PEDIR, InterpreteReglas, habla_de_ropa, respalda_final
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ ESQUEMA = {
 
 INSTRUCCIONES = f"""Conviertes en JSON lo que dice el usuario de un asistente de armario. El usuario lleva una prenda puesta y pide otra de su armario que combine. No respondes al usuario ni eliges prendas: solo rellenas los campos con lo que dice la frase.
 
-- accion: pedir (petición nueva), matizar (cambia la petición en curso), otra (quiere otra opción), confirmar (acepta la prenda), negar (la rechaza), corregir (solo dice qué lleva puesto), salir, desconocida (no tiene que ver con ropa).
+- accion: pedir (petición nueva), matizar (cambia la petición en curso), otra (quiere otra opción), confirmar (acepta la prenda), negar (la rechaza), corregir (solo dice qué lleva puesto, sin pedir nada), salir (se despide o quiere terminar), desconocida (no tiene que ver con ropa). Si la frase no habla de ropa o no está claro qué quiere, desconocida.
 - zona: superior o inferior, de la prenda que pide. "esto" es la prenda que lleva puesta.
 - tipo: {", ".join(TIPOS)}.
 - color y evitar_color: {", ".join(sorted(COLORES))}.
@@ -103,7 +103,23 @@ EJEMPLOS = [
         "esta no me convence, prefiero algo más clarito", accion="otra",
         matiz="light colored clothes",
     ),
+    *_ejemplo("¿qué me recomiendas para esta prenda?", accion="pedir"),
+    *_ejemplo(
+        "¿qué me pongo con esta camisa negra?", accion="pedir", prenda_puesta_tipo="camisa",
+        prenda_puesta_color="negro",
+    ),
+    *_ejemplo(
+        "llevo puesta una camisa azul", accion="corregir", prenda_puesta_tipo="camisa",
+        prenda_puesta_color="azul",
+    ),
+    *_ejemplo("que no, que es un polo", accion="corregir", prenda_puesta_tipo="polo"),
+    *_ejemplo("pásame la siguiente", accion="otra"),
+    *_ejemplo("ese no me gusta", accion="negar"),
+    *_ejemplo("mejor en verde", accion="matizar", color="verde"),
     *_ejemplo("pon música de fondo", accion="desconocida"),
+    *_ejemplo("hola, buenas tardes", accion="desconocida"),
+    *_ejemplo("¿qué día es hoy?", accion="desconocida"),
+    *_ejemplo("vale, ya he terminado, adiós", accion="salir"),
     *_ejemplo("me encanta, me la quedo", accion="confirmar"),
     *_ejemplo("busca algo cómodo para estar por casa", accion="pedir", formalidad=1),
     *_ejemplo("un poco más arreglado, porfa", accion="matizar", ajuste_formalidad=1),
@@ -180,18 +196,43 @@ class InterpreteLLM:
             self.ultimo_origen = f"reglas: el LLM no ha respondido bien ({motivo})"
             return reglas
         segundos = f"{time.monotonic() - inicio:.1f} s".replace(".", ",")
+        # Una pregunta que empieza por «qué» pide algo aunque Whisper se coma el verbo («¿qué va a como…?»)
+        pregunta = "?" in texto or normalizar(texto).startswith("que ")
+        pide = contiene(normalizar(texto), PEDIR) or pregunta
+
+        # Las reglas ya son estrictas con confirmar y salir: si los detectan, la frase lo dice claro
+        if reglas.accion in FINALES:
+            self.ultimo_origen = f"reglas: {reglas.accion.value} dicho con claridad ({segundos})"
+            return reglas
+
+        # El modelo pequeño tiende a ver peticiones en cualquier frase: si no habla de ropa
+        # («mañana tengo examen»), no se le hace caso
+        if intencion.accion not in (Accion.DESCONOCIDA, *FINALES) and not habla_de_ropa(texto):
+            self.ultimo_origen = f"reglas: descarto {intencion.accion.value} del LLM porque la frase no habla de ropa ({segundos})"
+            return reglas
+
+        # «Llevo una camiseta negra» solo describe lo puesto: si no hay ningún verbo de petición,
+        # mandan las reglas aunque el LLM lo vea como una petición
+        if reglas.accion is Accion.CORREGIR and intencion.accion in (Accion.PEDIR, Accion.MATIZAR) and not pide:
+            self.ultimo_origen = f"reglas: solo describes lo que llevas ({segundos})"
+            return reglas
 
         # Si el LLM no la entiende pero las reglas sí, o cierra la conversación sin que
         # las reglas lo confirmen, mandan las reglas
         if intencion.accion is Accion.DESCONOCIDA and entendida:
             self.ultimo_origen = f"reglas: el LLM no ha entendido la frase ({segundos})"
             return reglas
-        if intencion.accion in FINALES and reglas.accion is not intencion.accion:
+        # Confirmar o salir terminan la conversación: solo se aceptan si la frase lo dice con claridad
+        final = intencion.accion in FINALES
+        if final and reglas.accion is not intencion.accion and not respalda_final(texto, intencion.accion):
             self.ultimo_origen = f"reglas: descarto {intencion.accion.value} del LLM porque la frase no lo dice ({segundos})"
             return reglas
 
-        # Las reglas son precisas cuando reconocen restricciones; el LLM solo las completa
-        if _tiene_restricciones(reglas):
+        # Las reglas son precisas cuando reconocen restricciones o un verbo de petición
+        # («¿qué me recomiendas…?»); entonces el LLM solo las completa. Salvo que el LLM vea una
+        # corrección sin petición: «mi sudadera es gris, no blanca» nombra una prenda pero no pide nada
+        corrige = intencion.accion is Accion.CORREGIR and not pide
+        if not corrige and (_tiene_restricciones(reglas) or (reglas.accion is Accion.PEDIR and pide)):
             intencion = completar(reglas, intencion)
             self.ultimo_origen = f"LLM completando a las reglas ({segundos})"
         else:
@@ -235,9 +276,9 @@ class InterpreteLLM:
             return f"respuesta no válida: {error}"
         return f"{nombre}: {error}"
 
-    def _consultar(self, texto: str) -> Intencion:
+    def _consultar(self, texto: str, cliente=None) -> Intencion:
         """Pide al LLM el JSON de la frase y lo valida."""
-        respuesta = self._cliente.chat(
+        respuesta = (cliente or self._cliente).chat(
             model=self._modelo,
             messages=[
                 {"role": "system", "content": INSTRUCCIONES},
@@ -267,12 +308,14 @@ class InterpreteLLM:
         return True
 
     def _precargar(self, url: str) -> None:
-        """Carga el modelo en memoria sin generar nada, con un margen de tiempo propio."""
+        """Carga el modelo con una consulta de verdad, con un margen de tiempo propio."""
         from ollama import Client
 
+        # Una consulta completa deja procesadas las instrucciones y los ejemplos, que son
+        # iguales en todas las frases; así la primera frase del usuario no paga ese trabajo
         inicio = time.monotonic()
         try:
-            Client(host=url, timeout=PRECARGA_S).generate(model=self._modelo, prompt="", keep_alive=self._mantener)
+            self._consultar("hola", Client(host=url, timeout=PRECARGA_S))
             segundos = f"{time.monotonic() - inicio:.1f}".replace(".", ",")
             mensaje = f"LLM listo: {self._modelo} cargado en {segundos} s"
             log.info(mensaje)
@@ -289,6 +332,10 @@ def validar(datos: dict, texto: str) -> Intencion:
     accion = Accion(datos.get("accion"))
     puesta_tipo = _respaldado(datos.get("prenda_puesta_tipo"), SINONIMOS_TIPO, t)
     puesta_color = _respaldado(datos.get("prenda_puesta_color"), SINONIMOS_COLOR, t)
+
+    # Una corrección que no dice qué lleva puesto no corrige nada: el modelo la confunde con pedir
+    if accion is Accion.CORREGIR and not (puesta_tipo or puesta_color):
+        accion = Accion.PEDIR
     evitar = _respaldado(datos.get("evitar_color"), SINONIMOS_COLOR, t)
 
     # Lo pedido no puede ser lo mismo que lo puesto salvo que la frase lo repita
@@ -331,12 +378,35 @@ def completar(reglas: Intencion, llm: Intencion) -> Intencion:
     formalidad = reglas.formalidad
     if formalidad is None and not reglas.ajuste_formalidad and llm.formalidad in (1, 3):
         formalidad = llm.formalidad
+    puesta_tipo = reglas.prenda_puesta_tipo or llm.prenda_puesta_tipo
+    puesta_color = reglas.prenda_puesta_color or llm.prenda_puesta_color
+    texto = normalizar(reglas.texto or "")
+
+    # Lo que las reglas no han encontrado lo pone el LLM (ya comprobado contra la frase):
+    # en «¿y con esta camisa qué me pongo abajo?» las reglas no ven la zona tras el «con»
+    tipo = reglas.tipo or llm.tipo
+    zona = reglas.zona or llm.zona
+    color = reglas.color or llm.color
+
+    # Una prenda nombrada una sola vez no puede ser a la vez la pedida y la puesta, y gana que la
+    # lleva, sea quien sea el que la tomó por pedida: las reglas en «¿qué va a como esta
+    # sudadera?» (Whisper se comió el «con») o el LLM en «¿qué va con esta sudadera blanca?»
+    if tipo and tipo == puesta_tipo and _apariciones(tipo, SINONIMOS_TIPO, texto) < 2:
+        tipo = None
+        # La zona salía de esa prenda, salvo que las reglas la oyeran aparte («arriba», «abajo»)
+        zona = reglas.zona if reglas.tipo is None else None
+    if color and color == puesta_color and _apariciones(color, SINONIMOS_COLOR, texto) < 2:
+        color = None
     return replace(
         reglas,
+        tipo=tipo,
+        zona=zona,
+        color=color,
+        evitar_color=reglas.evitar_color or llm.evitar_color,
         formalidad=formalidad,
         matiz=reglas.matiz or llm.matiz,
-        prenda_puesta_tipo=reglas.prenda_puesta_tipo or llm.prenda_puesta_tipo,
-        prenda_puesta_color=reglas.prenda_puesta_color or llm.prenda_puesta_color,
+        prenda_puesta_tipo=puesta_tipo,
+        prenda_puesta_color=puesta_color,
     )
 
 
@@ -355,11 +425,16 @@ def _respaldado(
     if not isinstance(valor, str):
         return None
     etiqueta = sinonimos.get(normalizar(valor))
-    relleno = f" {texto} "
-    apariciones = sum(relleno.count(f" {k} ") for k, v in sinonimos.items() if v == etiqueta)
+    apariciones = _apariciones(etiqueta, sinonimos, texto)
     if apariciones == 0 or (etiqueta == excluir and apariciones < 2):
         return None
     return etiqueta
+
+
+def _apariciones(etiqueta: str | None, sinonimos: dict[str, str], texto: str) -> int:
+    """Veces que aparece en la frase (ya normalizada) alguna forma de una etiqueta."""
+    relleno = f" {texto} "
+    return sum(relleno.count(f" {k} ") for k, v in sinonimos.items() if v == etiqueta)
 
 
 def _zona(valor) -> Zona | None:
