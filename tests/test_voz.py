@@ -16,6 +16,13 @@ class TestTextoValido(unittest.TestCase):
         self.assertIsNone(texto_valido("Subtítulos realizados por la comunidad de Amara.org"))
         self.assertIsNone(texto_valido("¡Gracias por ver el vídeo!"))
 
+    def test_descarta_trozos_copiados_de_la_pista(self):
+        pista = "Prendas y colores: camiseta, sudadera, vaquero, negro, blanco."
+        self.assertIsNone(texto_valido("Prendas y colores", pista))
+        self.assertIsNone(texto_valido("Sudadera, vaquero.", pista))
+        self.assertEqual(texto_valido("¿Qué va con esta sudadera?", pista), "¿Qué va con esta sudadera?")
+        self.assertEqual(texto_valido("Sudadera.", pista), "Sudadera")
+
     def test_conserva_la_frase(self):
         self.assertEqual(texto_valido(" Dame otra. "), "Dame otra")
 
