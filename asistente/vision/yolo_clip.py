@@ -38,7 +38,7 @@ CANDIDATOS: dict[str, tuple[str, ...]] = {
     "vest": ("camiseta",),
     "sling": ("camiseta",),
     "shorts": ("pantalon corto",),
-    "trousers": ("vaquero", "chino", "pantalon de traje", "chandal"),
+    "trousers": ("vaquero", "chino", "cargo", "pantalon de traje", "chandal"),
     "skirt": ("falda",),
 }
 
