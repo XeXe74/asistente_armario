@@ -134,15 +134,22 @@ class Boton(tk.Canvas):
     def __init__(self, padre, texto: str, comando=None, letra=None, alto: int = 40,
                  relleno: str = PALETA["acento"], encima: str = PALETA["acento_claro"],
                  tinta: str = "white", fondo: str = PALETA["tarjeta"]):
-        ancho = tkfont.Font(font=letra).measure(texto) + alto
-        super().__init__(padre, width=ancho, height=alto, bg=fondo, highlightthickness=0, bd=0, cursor="hand2")
-        self._relleno, self._encima, self._comando = relleno, encima, comando
-        self._forma = rectangulo_redondeado(self, 0, 0, ancho, alto, alto / 2, fill=relleno, outline=relleno)
-        self.create_text(ancho / 2, alto / 2, text=texto, fill=tinta, font=letra)
+        super().__init__(padre, height=alto, bg=fondo, highlightthickness=0, bd=0, cursor="hand2")
+        self._letra, self._alto, self._tinta, self._comando = letra, alto, tinta, comando
+        self.poner(texto, relleno, encima)
         self.bind("<Enter>", lambda _e: self.itemconfigure(self._forma, fill=self._encima, outline=self._encima))
         self.bind("<Leave>", lambda _e: self.itemconfigure(self._forma, fill=self._relleno, outline=self._relleno))
         if comando is not None:
             self.bind("<ButtonRelease-1>", lambda _e: self._comando())
+
+    def poner(self, texto: str, relleno: str, encima: str) -> None:
+        """Cambia el texto y los colores del botón."""
+        ancho = tkfont.Font(font=self._letra).measure(texto) + self._alto
+        self._relleno, self._encima = relleno, encima
+        self.delete("all")
+        self.configure(width=ancho)
+        self._forma = rectangulo_redondeado(self, 0, 0, ancho, self._alto, self._alto / 2, fill=relleno, outline=relleno)
+        self.create_text(ancho / 2, self._alto / 2, text=texto, fill=self._tinta, font=self._letra)
 
 
 class Pastilla(tk.Canvas):
@@ -302,6 +309,9 @@ class Ventana:
         self._tareas: queue.Queue = queue.Queue()
         self._eventos: queue.Queue = queue.Queue()
         self._soltado = threading.Event()
+        # Con la escucha automática el micrófono se puede pausar para hablar con otras personas
+        self._microfono = threading.Event()
+        self._microfono.set()
         self._hilo: threading.Thread | None = None
         self._cerrando = False
 
@@ -351,7 +361,9 @@ class Ventana:
 
     def esperar_evento(self, solo_texto: bool = False) -> tuple[str, str | None]:
         """Espera a que el usuario escriba algo o pulse el botón de hablar."""
-        if self._automatica and not solo_texto:
+        if self._automatica and not solo_texto and not self._microfono.is_set():
+            ayuda = "Micrófono en pausa: escribe o actívalo"
+        elif self._automatica and not solo_texto:
             ayuda = "Te escucho: habla cuando quieras"
         elif solo_texto or not self._push_to_talk:
             ayuda = "Escribe tu respuesta y pulsa Enter"
@@ -367,6 +379,10 @@ class Ventana:
     def leer_texto(self, _prompt: str = "") -> str:
         """Respaldo por teclado cuando la voz falla varias veces."""
         return self.esperar_evento(solo_texto=True)[1] or ""
+
+    def microfono_activo(self) -> bool:
+        """Indica si la escucha automática está activada o en pausa."""
+        return self._microfono.is_set()
 
     def notificar(self, tipo: str, dato=None) -> None:
         """Entrega al diálogo un evento producido fuera de la ventana (una frase grabada)."""
@@ -610,6 +626,10 @@ class Ventana:
         caja.ajustar()
 
         Boton(fila, "Enviar", self._enviar, letra=self._letras["boton"], alto=46).pack(side="left", padx=(12, 0))
+        if self._automatica:
+            self._boton_micro = Boton(fila, "Pausar micro", self._alternar_microfono, letra=self._letras["boton"],
+                                      alto=46, relleno=PALETA["elevado"], encima=PALETA["borde"])
+            self._boton_micro.pack(side="left", padx=(10, 0))
         if self._push_to_talk:
             hablar = Boton(fila, "Mantén para hablar", letra=self._letras["boton"], alto=46,
                            relleno=PALETA["coral"], encima="#ffa585")
@@ -641,6 +661,16 @@ class Ventana:
         self._anadir("Tú", texto, "usuario")
         self._eventos.put(("texto", texto))
 
+    def _alternar_microfono(self) -> None:
+        """Pausa o reanuda la escucha automática; el diálogo se entera con un evento."""
+        if self._microfono.is_set():
+            self._microfono.clear()
+            self._boton_micro.poner("Activar micro", PALETA["coral"], "#ffa585")
+        else:
+            self._microfono.set()
+            self._boton_micro.poner("Pausar micro", PALETA["elevado"], PALETA["borde"])
+        self._eventos.put(("pausa", None))
+
     def _pulsar(self, _evento=None) -> None:
         """Empieza a grabar mientras el botón siga pulsado."""
         self._soltado.clear()
@@ -667,7 +697,7 @@ class Ventana:
             color = PALETA["duda"]
         elif "escucho" in minusculas:
             color = PALETA["bien"]
-        elif "terminada" in minusculas:
+        elif "terminada" in minusculas or "pausa" in minusculas:
             color = PALETA["tenue"]
         else:
             color = PALETA["acento"]
@@ -838,6 +868,8 @@ class VozVentana:
             tipo, dato = self._esperar_frase()
             if tipo == "texto":
                 return dato
+            if tipo != "audio":
+                continue
             self._ventana.estado("Transcribiendo...")
             texto = self._whisper.transcribir(dato)
             if texto:
@@ -846,6 +878,10 @@ class VozVentana:
 
     def _esperar_frase(self) -> tuple[str, object]:
         """Escucha el micrófono en segundo plano mientras se espera también texto escrito."""
+        # Con el micrófono en pausa solo se espera texto o que se vuelva a activar
+        if not self._ventana.microfono_activo():
+            return self._ventana.esperar_evento()
+
         parar = threading.Event()
         self._ventana.estado("Te escucho: habla cuando quieras")
 
