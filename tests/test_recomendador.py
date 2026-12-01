@@ -63,5 +63,16 @@ class TestRecomendador(unittest.TestCase):
         self.assertIn("formal", s.motivo)
 
 
+
+class TestDescripciones(unittest.TestCase):
+    def test_concordancia_de_genero(self):
+        from asistente.vocabulario import con_articulo
+
+        self.assertEqual(con_articulo("sudadera", "negro"), "una sudadera negra")
+        self.assertEqual(con_articulo("vaquero", "azul", "tu"), "tu vaquero azul")
+        self.assertEqual(con_articulo("camisa", "blanco", "este"), "esta camisa blanca")
+        self.assertEqual(con_articulo("pantalon de traje", "gris", "el"), "el pantalón de traje gris")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -150,9 +150,34 @@ def visible(etiqueta: str) -> str:
     return _VISIBLE.get(etiqueta, etiqueta)
 
 
+# Tipos de prenda femeninos; el resto son masculinos
+FEMENINOS = {"camiseta", "camisa", "sudadera", "chaqueta", "falda"}
+# Colores que cambian con el género (negro, negra); el resto no cambian (gris, azul, beige...)
+COLORES_CON_GENERO = {"negro", "blanco", "rojo", "amarillo", "morado"}
+DETERMINANTES = {
+    "un": ("un", "una"), "el": ("el", "la"), "este": ("este", "esta"), "tu": ("tu", "tu"),
+    "otro": ("otro", "otra"),
+}
+
+
+def color_concordado(tipo: str, color: str) -> str:
+    """'negra' para una sudadera y 'negro' para un vaquero; 'gris' o 'azul' no cambian."""
+    if tipo in FEMENINOS and color in COLORES_CON_GENERO:
+        return color[:-1] + "a"
+    return visible(color)
+
+
 def describir(tipo: str, color: str | None) -> str:
-    """'camiseta de color rojo' (evita problemas de concordancia de género)."""
-    return f"{visible(tipo)} de color {visible(color)}" if color else visible(tipo)
+    """'sudadera negra', 'pantalón de traje gris': prenda y color con concordancia de género."""
+    if not color:
+        return visible(tipo)
+    return f"{visible(tipo)} {color_concordado(tipo, color)}"
+
+
+def con_articulo(tipo: str, color: str | None, determinante: str = "un") -> str:
+    """'una sudadera negra', 'tu vaquero azul', 'esta camisa': con el determinante concordado."""
+    masculino, femenino = DETERMINANTES[determinante]
+    return f"{femenino if tipo in FEMENINOS else masculino} {describir(tipo, color)}"
 
 
 def normalizar(texto: str) -> str:
