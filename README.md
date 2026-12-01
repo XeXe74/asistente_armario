@@ -217,10 +217,16 @@ python scripts/ver_catalogo.py --automatico docs/evaluacion/alta_automatica.json
 python scripts/ver_catalogo.py --analizar docs/evaluacion/vision_clip.json --salida docs/evaluacion/hoja_catalogo_clip.jpg
 ```
 
-Con nuestras 22 prendas la visión acertó el tipo en 16 y la zona en todas.
+Con nuestras 22 prendas la visión acertó el tipo en 15 y la zona en todas.
 Las etiquetas tal como salieron en el alta están en
 `docs/evaluacion/alta_automatica.json` y las corregidas a mano en
-`data/catalogo.json`.
+`data/catalogo.json`. El estilo de cada prenda no lo decide la visión sino una
+regla por tipo, y lo ajusté al criterio de quien lleva la ropa: los vaqueros y
+el cargo son informales y el chino, formal. Además, en la sesión piloto el
+cargo salía como chino, porque el vocabulario no tenía ese tipo, y al pedir
+algo más informal la respuesta confundía; por eso añadí el tipo pantalón
+cargo. Con él la visión actual acierta 16 tipos: reconoce el cargo, pero ahora
+toma el vaquero negro por un cargo.
 
 El color es lo que más ha cambiado. Al principio salía del grupo de píxeles
 más grande traducido a un nombre con reglas en HSV, y acertaba 14 de 22: los
@@ -261,6 +267,20 @@ Recorren el escenario de la demo y cada rama de la política de fusión
 compatibles) sin cámara, micrófono ni Ollama: el LLM se sustituye por un
 cliente falso que también prueba los respaldos (error, JSON inválido y
 campos que la frase no respalda).
+
+## Prueba con usuarios
+
+El material de las sesiones (consentimiento, tareas, guion de quien observa,
+hoja de observación y cuestionario SUS) está en `docs/prueba_usuarios.md`.
+Con `--participante` el asistente guarda en `sesiones/` el texto de cada turno
+(lo que se dijo, cómo se entendió, si llegó por voz, escrito o con un botón de
+atajo) y al cerrar enseña un resumen. No guarda imágenes ni audio, y la
+carpeta no se sube al repositorio.
+
+```powershell
+python main.py --participante P1
+python scripts/resumen_sesiones.py   # tabla de todas las sesiones, SUS y frases que fallaron
+```
 
 ## Configuración
 
