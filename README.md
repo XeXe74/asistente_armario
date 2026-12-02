@@ -83,7 +83,7 @@ pides una camiseta, lo que llevas abajo. Si la petición no dice zona se usa la
 prenda que mejor se ve, con `zona_preferida` para deshacer empates. Al
 principio solo se observaba la prenda de arriba, pero entonces pedir una
 camiseta la comparaba con la sudadera que llevabas puesta, lo que no tiene
-sentido, y he preferido que la voz elija a qué parte de lo que ve la cámara se
+sentido, y hemos preferido que la voz elija a qué parte de lo que ve la cámara se
 refiere. Además, describir lo de abajo (llevo un chino beige) ya no choca con
 lo que se ve arriba, sino con lo que se ve abajo. Para que la cámara vea el
 pantalón hay que alejarse lo bastante como para salir de cuerpo entero; si no
@@ -104,8 +104,8 @@ ve.
 En `config.yaml` pon `voz.modo: whisper`. Con `voz.whisper.activacion:
 automatica` el asistente escucha solo cuando ha terminado de hablar y detecta
 el principio y el final de la frase por la energía del sonido frente al ruido
-de fondo, medido al empezar a escuchar. Al principio usaba pulsar para hablar,
-pero obligaba a ir al ratón con cada frase y lo he cambiado. Los ruidos de
+de fondo, medido al empezar a escuchar. Al principio usábamos pulsar para hablar,
+pero obligaba a ir al ratón con cada frase y lo hemos cambiado. Los ruidos de
 menos de 0,3 s y lo que Whisper no convierte en palabras se ignoran. Con
 `activacion: boton` se vuelve a pulsar para hablar (mantener el botón en la
 ventana, o Enter en la consola), útil en sitios ruidosos. El audio solo se
@@ -125,7 +125,7 @@ Con `voz.interprete: llm` (el valor por defecto) las frases que no son
 órdenes cortas pasan por un LLM local (Qwen2.5 3B en
 [Ollama](https://ollama.com)), que las convierte en un JSON con campos fijos y
 valores limitados al vocabulario del sistema. Así se entienden frases abiertas
-como *tengo una boda, ¿qué me pongo abajo?* o *algo para ir al gimnasio*. He
+como *tengo una boda, ¿qué me pongo abajo?* o *algo para ir al gimnasio*. Hemos
 decidido que el LLM nunca elija prendas, solo restricciones, para que no pueda
 proponer algo que no está en el armario.
 
@@ -150,7 +150,7 @@ ser condicional. Por otro lado, el botón Pausar micro de la ventana deja de
 escuchar mientras se habla con otras personas, por ejemplo durante la
 exposición.
 
-He elegido el modelo de 3B frente al de 7B porque responde en torno a 1 s
+Hemos elegido el modelo de 3B frente al de 7B porque responde en torno a 1 s
 frente a 4 s en una GTX 1660 Super, y con las comprobaciones anteriores la
 diferencia de acierto es pequeña.
 
@@ -161,7 +161,7 @@ la combinación. Al principio el LLM solo acertaba 25 de 40 y la combinación 33
 el modelo veía peticiones en casi cualquier frase (mañana tengo examen) y a
 veces tomaba por despedidas frases que no tenían nada que ver con la ropa. Los
 ejemplos tenían la culpa en parte, porque el único con llevo era una petición
-y no había ninguno de corrección, así que los equilibré con uno de cada
+y no había ninguno de corrección, así que los equilibramos con uno de cada
 acción. Además, la combinación sigue ahora este orden:
 
 1. Confirmar y salir detectados por las reglas mandan, porque las reglas ya son estrictas con ellos.
@@ -170,9 +170,9 @@ acción. Además, la combinación sigue ahora este orden:
 4. Si las reglas ven restricciones o un verbo de petición, mandan en la acción y el LLM rellena lo que falte.
 
 Con eso el LLM solo llega a 32 de 40 y la combinación a 40 de 40, pero esa
-cifra es optimista porque ajusté el sistema con esas mismas frases. Por eso
-escribí después 15 frases nuevas (`frases_interprete_nuevas.json`) y las medí
-una sola vez: la combinación acertó 12 de 15, el 80 %. Corregí los tres fallos
+cifra es optimista porque ajustamos el sistema con esas mismas frases. Por eso
+escribimos después 15 frases nuevas (`frases_interprete_nuevas.json`) y las medimos
+una sola vez: la combinación acertó 12 de 15, el 80 %. Corregimos los tres fallos
 (faltaban palabras como pásame o deporte, menos arreglado se leía como más
 formal y la zona dicha tras un con se perdía), así que tampoco ese conjunto
 sirve ya como control limpio.
@@ -221,22 +221,22 @@ Con nuestras 22 prendas la visión acertó el tipo en 15 y la zona en todas.
 Las etiquetas tal como salieron en el alta están en
 `docs/evaluacion/alta_automatica.json` y las corregidas a mano en
 `data/catalogo.json`. El estilo de cada prenda no lo decide la visión sino una
-regla por tipo, y lo ajusté al criterio de quien lleva la ropa: los vaqueros y
+regla por tipo, y lo ajustamos al criterio de quien lleva la ropa: los vaqueros y
 el cargo son informales y el chino, formal. Además, en la sesión piloto el
 cargo salía como chino, porque el vocabulario no tenía ese tipo, y al pedir
-algo más informal la respuesta confundía; por eso añadí el tipo pantalón
+algo más informal la respuesta confundía; por eso añadimos el tipo pantalón
 cargo. Con él la visión actual acierta 16 tipos: reconoce el cargo, pero ahora
 toma el vaquero negro por un cargo.
 
 El color es lo que más ha cambiado. Al principio salía del grupo de píxeles
 más grande traducido a un nombre con reglas en HSV, y acertaba 14 de 22: los
-beiges salían blancos y los grises claros y oscuros, blancos y negros. Ajusté
+beiges salían blancos y los grises claros y oscuros, blancos y negros. Ajustamos
 dos reglas (un neutro con tono cálido es beige y un rojo oscuro que tira a
 magenta es rojo) y subió a 18, aunque medido sobre las mismas fotos con las
-que las ajusté. Después probé a preguntar el color a CLIP igual que el tipo
+que las ajustamos. Después probamos a preguntar el color a CLIP igual que el tipo
 (a photo of a grey sweater frente a a photo of a white sweater), y sin ajustar
 nada acertó 19. Además, cada método fallaba en prendas distintas y CLIP, cuando
-fallaba, dudaba entre dos colores. Por eso me he quedado con una combinación:
+fallaba, dudaba entre dos colores. Por eso nos hemos quedado con una combinación:
 decide CLIP y, si su mejor color no llega al 60 % y las reglas eligen uno de
 sus dos mejores, deciden las reglas. Así acierta 21 de 22 sin tardar más,
 porque reutiliza la imagen que CLIP ya ha procesado para el tipo. El único
