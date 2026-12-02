@@ -87,7 +87,17 @@ sentido, y he preferido que la voz elija a qué parte de lo que ve la cámara se
 refiere. Además, describir lo de abajo (llevo un chino beige) ya no choca con
 lo que se ve arriba, sino con lo que se ve abajo. Para que la cámara vea el
 pantalón hay que alejarse lo bastante como para salir de cuerpo entero; si no
-lo ve, el asistente sigue con la prenda que tenía.
+lo ve, el asistente pregunta qué llevas en lugar de suponerlo.
+
+Para saber con qué prenda combinar, el asistente solo trabaja con dos cosas: lo
+que ve la cámara (este pantalón, esta sudadera) y lo que acaba de sugerir (ese
+pantalón, esa camiseta). Al principio también recordaba lo que el usuario había
+dicho varias peticiones atrás y usaba la última sugerencia aunque no se
+nombrara, pero en las pruebas eso daba respuestas difíciles de entender, como
+combinar con un pantalón que ya no salía en pantalla. Lo que el usuario corrige
+se mantiene solo mientras la cámara siga viendo esa misma prenda, para no
+volver al error de la cámara, o durante la petición en curso si la cámara no la
+ve.
 
 ### Voz real
 
@@ -121,16 +131,51 @@ proponer algo que no está en el armario.
 
 Además, lo que devuelve el LLM se contrasta con la frase: el tipo y el color
 solo se aceptan si aparecen en ella, y salir o aceptar una prenda, que cierran
-la conversación, solo si también los detectan las reglas. Cuando las reglas
+la conversación, solo si la frase lo dice con claridad. Cuando las reglas
 reconocen restricciones concretas mandan ellas y el LLM solo añade la ocasión
 y el matiz, porque en las pruebas el modelo tendía a inventarse un estilo
 intermedio. Las órdenes cortas (sí, no, otra, salir) van directamente por
 reglas, y si Ollama no está en marcha, tarda más de `timeout_s` o devuelve
 algo inválido, se usan también las reglas.
 
+Las acciones que cierran la conversación tienen un trato aparte, porque la
+escucha automática también oye lo que el usuario le dice a otra persona. En
+una prueba, una frase en gallego dirigida a otra persona llevaba un si y el
+asistente la tomó como me lo quedo. Ahora una palabra suelta (sí, vale, claro,
+salir) solo cuenta en frases de hasta tres palabras. En frases más largas las
+reglas exigen una expresión inequívoca (me lo quedo, me quedo con, hasta
+luego, adiós) y el LLM solo puede confirmar si además la frase empieza
+afirmando, con un sí con tilde, porque el si sin tilde del principio suele
+ser condicional. Por otro lado, el botón Pausar micro de la ventana deja de
+escuchar mientras se habla con otras personas, por ejemplo durante la
+exposición.
+
 He elegido el modelo de 3B frente al de 7B porque responde en torno a 1 s
 frente a 4 s en una GTX 1660 Super, y con las comprobaciones anteriores la
 diferencia de acierto es pequeña.
+
+Para medir el intérprete hay 40 frases en `docs/evaluacion/frases_interprete.json`,
+entre ellas frases reales de las pruebas con erratas y errores de Whisper, y
+`python scripts/evaluar_interprete.py` compara las reglas solas, el LLM solo y
+la combinación. Al principio el LLM solo acertaba 25 de 40 y la combinación 33:
+el modelo veía peticiones en casi cualquier frase (mañana tengo examen) y a
+veces tomaba por despedidas frases que no tenían nada que ver con la ropa. Los
+ejemplos tenían la culpa en parte, porque el único con llevo era una petición
+y no había ninguno de corrección, así que los equilibré con uno de cada
+acción. Además, la combinación sigue ahora este orden:
+
+1. Confirmar y salir detectados por las reglas mandan, porque las reglas ya son estrictas con ellos.
+2. Si el LLM ve una petición pero la frase no habla de ropa, no se le hace caso.
+3. Si las reglas ven una corrección (llevo una camiseta negra) y no hay verbo de petición, mandan las reglas.
+4. Si las reglas ven restricciones o un verbo de petición, mandan en la acción y el LLM rellena lo que falte.
+
+Con eso el LLM solo llega a 32 de 40 y la combinación a 40 de 40, pero esa
+cifra es optimista porque ajusté el sistema con esas mismas frases. Por eso
+escribí después 15 frases nuevas (`frases_interprete_nuevas.json`) y las medí
+una sola vez: la combinación acertó 12 de 15, el 80 %. Corregí los tres fallos
+(faltaban palabras como pásame o deporte, menos arreglado se leía como más
+formal y la zona dicha tras un con se perdía), así que tampoco ese conjunto
+sirve ya como control limpio.
 
 ```powershell
 ollama pull qwen2.5:3b     # una sola vez, unos 2 GB
@@ -172,10 +217,16 @@ python scripts/ver_catalogo.py --automatico docs/evaluacion/alta_automatica.json
 python scripts/ver_catalogo.py --analizar docs/evaluacion/vision_clip.json --salida docs/evaluacion/hoja_catalogo_clip.jpg
 ```
 
-Con nuestras 22 prendas la visión acertó el tipo en 16 y la zona en todas.
+Con nuestras 22 prendas la visión acertó el tipo en 15 y la zona en todas.
 Las etiquetas tal como salieron en el alta están en
 `docs/evaluacion/alta_automatica.json` y las corregidas a mano en
-`data/catalogo.json`.
+`data/catalogo.json`. El estilo de cada prenda no lo decide la visión sino una
+regla por tipo, y lo ajusté al criterio de quien lleva la ropa: los vaqueros y
+el cargo son informales y el chino, formal. Además, en la sesión piloto el
+cargo salía como chino, porque el vocabulario no tenía ese tipo, y al pedir
+algo más informal la respuesta confundía; por eso añadí el tipo pantalón
+cargo. Con él la visión actual acierta 16 tipos: reconoce el cargo, pero ahora
+toma el vaquero negro por un cargo.
 
 El color es lo que más ha cambiado. Al principio salía del grupo de píxeles
 más grande traducido a un nombre con reglas en HSV, y acertaba 14 de 22: los
@@ -216,6 +267,20 @@ Recorren el escenario de la demo y cada rama de la política de fusión
 compatibles) sin cámara, micrófono ni Ollama: el LLM se sustituye por un
 cliente falso que también prueba los respaldos (error, JSON inválido y
 campos que la frase no respalda).
+
+## Prueba con usuarios
+
+El material de las sesiones (consentimiento, tareas, guion de quien observa,
+hoja de observación y cuestionario SUS) está en `docs/prueba_usuarios.md`.
+Con `--participante` el asistente guarda en `sesiones/` el texto de cada turno
+(lo que se dijo, cómo se entendió, si llegó por voz, escrito o con un botón de
+atajo) y al cerrar enseña un resumen. No guarda imágenes ni audio, y la
+carpeta no se sube al repositorio.
+
+```powershell
+python main.py --participante P1
+python scripts/resumen_sesiones.py   # tabla de todas las sesiones, SUS y frases que fallaron
+```
 
 ## Configuración
 
@@ -269,7 +334,11 @@ main.py                 punto de entrada
 | La voz contradice a la visión y la confianza visual ≥ `umbral_vision_gana` | Gana la visión y lo avisa; si el usuario insiste, se le hace caso |
 | La voz contradice a la visión con confianza intermedia | Pide aclaración |
 | El usuario describe la prenda de la otra zona | La compara con lo que se ve en esa zona, no con la referencia |
-| Se pide una prenda de una zona | Se combina con la prenda vista en la zona contraria; si no se ve, con la que había |
+| Se pide una prenda de una zona | Se combina con lo que lleva en la zona contraria según la cámara, o según su corrección mientras siga valiendo |
+| No se sabe qué lleva en la zona contraria (no se ve, o se ve con confianza baja) | Lo pregunta (si duda, ¿llevas X?) y retoma la petición; nunca combina dos prendas de la misma zona |
+| La frase señala lo sugerido con ese o esa (y con ese pantalón, ¿qué me pongo arriba?) | Se combina con la prenda que se acaba de sugerir, para ir montando el conjunto |
+| La voz y la cámara no coinciden en la prenda | Pregunta cuál de las dos es (¿el chino o el chándal?) sin mezclar lo que dijo cada uno |
+| Al arrancar, el usuario aún se está colocando | Se esperan hasta 8 s a ver la prenda con seguridad antes de preguntar |
 | Voz no entendida | Pide repetir; tras `max_fallos` intentos ofrece el teclado |
 | Ninguna prenda cumple todo | Relaja restricciones (estilo → color → tipo → armonía) y lo dice |
 

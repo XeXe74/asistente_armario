@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
-from ..modelos import ObservacionVisual, Peticion, Prenda, Sugerencia
-from ..vocabulario import NOMBRES_FORMALIDAD, describir, visible
+from ..modelos import Fuente, ObservacionVisual, Peticion, Prenda, Sugerencia
+from ..vocabulario import FORMALIDAD_POR_TIPO, NOMBRES_FORMALIDAD, con_articulo, visible
 
 NEUTROS = {"negro", "blanco", "gris", "beige", "marino"}
 
@@ -40,10 +40,13 @@ def armonia(color_puesta: str | None, prenda: Prenda) -> tuple[int, str]:
     c1, c2 = color_puesta, prenda.color
     if c1 is None:
         return 1, f"el {visible(c2)} es una opción segura"
-    if prenda.tipo == "vaquero":
-        return 1, "un vaquero va con casi todo"
+    if c1 == c2 and c1 in NEUTROS:
+        return 1, f"ir todo de {visible(c1)} es una apuesta segura"
+    # Las combinaciones buenas van antes que el comodín del vaquero, para no puntuarlas como normales
     if frozenset((c1, c2)) in COMBINACIONES:
         return 2, f"el {visible(c1)} y el {visible(c2)} combinan bien"
+    if prenda.tipo == "vaquero":
+        return 1, "un vaquero va con casi todo"
     if c1 in NEUTROS and c2 in NEUTROS:
         return 1, f"el {visible(c1)} y el {visible(c2)} son neutros y combinan sin problema"
     if c2 in NEUTROS:
@@ -122,7 +125,10 @@ class RecomendadorReglas:
 
     def _puntuar(self, p: Prenda, puesta: ObservacionVisual, peticion: Peticion) -> tuple:
         """Orden de preferencia entre prendas válidas; con matiz, manda el parecido."""
-        cercania = -abs(p.formalidad - peticion.formalidad) if peticion.formalidad else 0
+        # Sin estilo pedido, mejor uno parecido al de lo que lleva: con una sudadera, antes un
+        # vaquero que un pantalón de traje
+        objetivo = peticion.formalidad or FORMALIDAD_POR_TIPO.get(puesta.tipo)
+        cercania = -abs(p.formalidad - objetivo) if objetivo else 0
         calidad = armonia(puesta.color, p)[0]
         if self._usa_matiz(peticion):
             return (round(self._puntuador_matiz(p, peticion.matiz), 3), calidad, cercania)
@@ -145,7 +151,11 @@ class RecomendadorReglas:
             estilo = f"Tiene el estilo {estilo} que buscabas."
         else:
             estilo = f"Su estilo es {estilo}."
-        motivo = f"Va con tu {describir(puesta.tipo, puesta.color)}: {color}. {estilo}"
+        if puesta.fuente is Fuente.SUGERENCIA:
+            referencia = f"{con_articulo(puesta.tipo, puesta.color, 'el')} que te he propuesto"
+        else:
+            referencia = con_articulo(puesta.tipo, puesta.color, "tu")
+        motivo = f"Va con {referencia}: {color}. {estilo}"
         if self._usa_matiz(peticion):
             motivo += " De tu armario, es la que más se parece a lo que has descrito."
         return motivo

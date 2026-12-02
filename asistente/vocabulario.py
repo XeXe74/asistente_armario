@@ -22,6 +22,7 @@ TIPOS: dict[str, Zona] = {
     "chaqueta": Zona.SUPERIOR,
     "vaquero": Zona.INFERIOR,
     "chino": Zona.INFERIOR,
+    "cargo": Zona.INFERIOR,
     "pantalon de traje": Zona.INFERIOR,
     "chandal": Zona.INFERIOR,
     "pantalon corto": Zona.INFERIOR,
@@ -44,6 +45,9 @@ SINONIMOS_TIPO: dict[str, str] = {
     "tejanos": "vaquero",
     "jeans": "vaquero",
     "chinos": "chino",
+    "cargos": "cargo",
+    "pantalon cargo": "cargo",
+    "pantalones cargo": "cargo",
     "pantalones de traje": "pantalon de traje",
     "pantalon de vestir": "pantalon de traje",
     "pantalones de vestir": "pantalon de traje",
@@ -100,8 +104,9 @@ FORMALIDAD_POR_TIPO: dict[str, int] = {
     "polo": 2,
     "jersey": 2,
     "chaqueta": 2,
-    "vaquero": 2,
-    "chino": 2,
+    "vaquero": 1,
+    "chino": 3,
+    "cargo": 1,
     "falda": 2,
     "camisa": 3,
     "pantalon de traje": 3,
@@ -115,7 +120,7 @@ COLOR_CLIP: dict[str, str] = {
 }
 TIPO_CLIP: dict[str, str] = {
     "camiseta": "t-shirt", "camisa": "shirt", "polo": "polo shirt", "sudadera": "sweatshirt",
-    "jersey": "sweater", "chaqueta": "jacket", "vaquero": "jeans", "chino": "chinos",
+    "jersey": "sweater", "chaqueta": "jacket", "vaquero": "jeans", "chino": "chinos", "cargo": "cargo pants",
     "pantalon de traje": "suit trousers", "chandal": "sweatpants", "pantalon corto": "shorts",
     "falda": "skirt",
 }
@@ -130,6 +135,7 @@ PROMPTS_CLIP: dict[str, tuple[str, ...]] = {
     "chaqueta": ("a photo of a jacket", "a person wearing a jacket or blazer"),
     "vaquero": ("a photo of blue jeans", "a person wearing denim jeans"),
     "chino": ("a photo of chino trousers", "a person wearing cotton chinos"),
+    "cargo": ("a photo of cargo pants with side pockets", "a person wearing cargo trousers"),
     "pantalon de traje": ("a photo of suit trousers", "a person wearing formal dress pants"),
     "chandal": ("a photo of sweatpants", "a person wearing jogger track pants"),
     "pantalon corto": ("a photo of shorts", "a person wearing shorts"),
@@ -139,6 +145,7 @@ PROMPTS_CLIP: dict[str, tuple[str, ...]] = {
 # Cómo se muestran al usuario las etiquetas normalizadas
 _VISIBLE: dict[str, str] = {
     "pantalon de traje": "pantalón de traje",
+    "cargo": "pantalón cargo",
     "pantalon corto": "pantalón corto",
     "chandal": "chándal",
     "marino": "azul marino",
@@ -150,9 +157,34 @@ def visible(etiqueta: str) -> str:
     return _VISIBLE.get(etiqueta, etiqueta)
 
 
+# Tipos de prenda femeninos; el resto son masculinos
+FEMENINOS = {"camiseta", "camisa", "sudadera", "chaqueta", "falda"}
+# Colores que cambian con el género (negro, negra); el resto no cambian (gris, azul, beige...)
+COLORES_CON_GENERO = {"negro", "blanco", "rojo", "amarillo", "morado"}
+DETERMINANTES = {
+    "un": ("un", "una"), "el": ("el", "la"), "este": ("este", "esta"), "tu": ("tu", "tu"),
+    "otro": ("otro", "otra"),
+}
+
+
+def color_concordado(tipo: str, color: str) -> str:
+    """'negra' para una sudadera y 'negro' para un vaquero; 'gris' o 'azul' no cambian."""
+    if tipo in FEMENINOS and color in COLORES_CON_GENERO:
+        return color[:-1] + "a"
+    return visible(color)
+
+
 def describir(tipo: str, color: str | None) -> str:
-    """'camiseta de color rojo' (evita problemas de concordancia de género)."""
-    return f"{visible(tipo)} de color {visible(color)}" if color else visible(tipo)
+    """'sudadera negra', 'pantalón de traje gris': prenda y color con concordancia de género."""
+    if not color:
+        return visible(tipo)
+    return f"{visible(tipo)} {color_concordado(tipo, color)}"
+
+
+def con_articulo(tipo: str, color: str | None, determinante: str = "un") -> str:
+    """'una sudadera negra', 'tu vaquero azul', 'esta camisa': con el determinante concordado."""
+    masculino, femenino = DETERMINANTES[determinante]
+    return f"{femenino if tipo in FEMENINOS else masculino} {describir(tipo, color)}"
 
 
 def normalizar(texto: str) -> str:

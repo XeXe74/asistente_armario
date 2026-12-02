@@ -18,7 +18,7 @@ from collections import deque
 from collections.abc import Callable
 
 from ..config import cargar_config
-from ..vocabulario import COLORES, TIPOS, visible
+from ..vocabulario import COLORES, TIPOS, normalizar, visible
 
 log = logging.getLogger(__name__)
 
@@ -34,13 +34,20 @@ ALUCINACIONES = (
 )
 
 
-def texto_valido(texto: str) -> str | None:
+def texto_valido(texto: str, pista: str = "") -> str | None:
     """Limpia la transcripción y descarta las alucinaciones típicas."""
     limpio = texto.strip().strip(".").strip()
     if not limpio:
         return None
     if any(a in limpio.lower() for a in ALUCINACIONES):
         log.info("Descarto una alucinación de Whisper: %r", limpio)
+        return None
+
+    # Con audio que no entiende (otro idioma, ruido) Whisper a veces copia trozos de la pista;
+    # una palabra suelta («sudadera») puede ser una respuesta de verdad, así que se exigen dos
+    normal = normalizar(limpio)
+    if pista and len(normal.split()) >= 2 and normal in normalizar(pista):
+        log.info("Descarto un trozo de la pista copiado por Whisper: %r", limpio)
         return None
     return limpio
 
@@ -73,7 +80,8 @@ class VozWhisper:
         self._factor_voz = factor_voz
         self._energia_minima = energia_minima
 
-        # Pista con nuestro vocabulario para que escriba bien "chino", "chándal"...
+        # Pista con nuestro vocabulario para que escriba bien "chino", "chándal"... Sin frases
+        # completas: con audio que no entiende, Whisper llegó a copiar «Me lo quedo» de la pista
         palabras = [visible(t) for t in TIPOS] + [visible(c) for c in COLORES]
         self._pista = "Prendas y colores: " + ", ".join(palabras) + "."
 
@@ -108,7 +116,7 @@ class VozWhisper:
 
         # Nos quedamos con los trozos que Whisper no considera silencio
         partes = [s.text for s in segmentos if s.no_speech_prob < self._prob_silencio]
-        return texto_valido(" ".join(partes))
+        return texto_valido(" ".join(partes), self._pista)
 
     def grabar(self, esperar_fin: Callable[[float], None]):
         """Graba del micrófono hasta que `esperar_fin(max_segundos)` vuelva."""

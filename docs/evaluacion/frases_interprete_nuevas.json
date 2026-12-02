@@ -1,0 +1,20 @@
+{
+  "_comentario": "Frases de control escritas después de ajustar el intérprete con frases_interprete.json y medidas una sola vez, sin ajustar nada con ellas.",
+  "frases": [
+    {"frase": "¿Qué zapatillas... perdón, qué pantalón me pondrías con esto?", "accion": "pedir", "zona": "inferior"},
+    {"frase": "Quiero ir guapo a una cena, ¿qué me pongo arriba?", "accion": "pedir", "zona": "superior"},
+    {"frase": "Sácame una camiseta que pegue con este chino", "accion": "pedir", "tipo": "camiseta", "prenda_puesta_tipo": "chino"},
+    {"frase": "¿Tienes algo en verde?", "accion": "pedir|matizar", "color": "verde"},
+    {"frase": "Nada de blanco, que se mancha", "accion": "matizar", "evitar_color": "blanco"},
+    {"frase": "Menos arreglado, que es para estar en casa", "accion": "matizar", "ajuste_formalidad": -1},
+    {"frase": "Esa tampoco, otra", "accion": "otra|negar"},
+    {"frase": "Venga, esa me vale, me la quedo", "accion": "confirmar"},
+    {"frase": "Te equivocas, llevo un polo rojo", "accion": "corregir", "prenda_puesta_tipo": "polo", "prenda_puesta_color": "rojo"},
+    {"frase": "Bueno, lo dejamos aquí, hasta luego", "accion": "salir"},
+    {"frase": "¿Me puedes contar un chiste?", "accion": "desconocida"},
+    {"frase": "Espera que me llaman por teléfono", "accion": "desconocida"},
+    {"frase": "Ahora vuelvo, voy a por agua", "accion": "desconocida"},
+    {"frase": "Pásame algo para hacer deporte", "accion": "pedir", "formalidad": 1},
+    {"frase": "¿Y con esta camisa blanca qué me pongo abajo?", "accion": "pedir", "zona": "inferior", "prenda_puesta_tipo": "camisa"}
+  ]
+}

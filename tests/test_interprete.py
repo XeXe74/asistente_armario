@@ -32,6 +32,13 @@ class TestInterpreteReglas(unittest.TestCase):
         self.assertIs(r.zona, Zona.INFERIOR)
         self.assertIsNone(r.prenda_puesta_tipo)
 
+    def test_zona_tras_el_con(self):
+        # «Parte de arriba» tras el «con» es lo que lleva; un «arriba» suelto es lo que pide
+        self.assertIs(self.i.interpretar("¿Qué me pongo con esta parte de arriba?").zona, Zona.INFERIOR)
+        self.assertIs(self.i.interpretar("y con ese pantalón ¿qué me pongo arriba?").zona, Zona.SUPERIOR)
+        self.assertIs(self.i.interpretar("¿Qué me pongo con este pantalón?").zona, Zona.SUPERIOR)
+        self.assertIs(self.i.interpretar("¿qué me pongo con los pantalones que llevo?").zona, Zona.SUPERIOR)
+
     def test_referencia_a_lo_puesto_tras_con(self):
         r = self.i.interpretar("¿qué pantalón va con mi camisa roja?")
         self.assertIs(r.zona, Zona.INFERIOR)
@@ -130,6 +137,75 @@ class TestInterpreteLLM(unittest.TestCase):
         i.interpretar("¿qué pantalón va con esto?")
         self.assertIn("reglas", i.ultimo_origen)
         self.assertIn("tardó más de 8 s", i.ultimo_origen)
+
+    def test_palabras_sueltas_no_terminan_la_conversacion(self):
+        # Frases dichas a otra persona (en gallego) que Whisper transcribe con un «si» o un «vale»
+        finales = (Accion.CONFIRMAR, Accion.SALIR)
+        for accion_llm in ("desconocida", "confirmar", "salir"):
+            i = InterpreteLLM(cliente=ClienteFalso(respuesta_llm(accion=accion_llm)))
+            for frase in ("si queres imos despois", "non sei se vale a pena", "e logo si que vai frío",
+                          "Si quieres te lo enseño luego", "quiero algo para salir de fiesta"):
+                with self.subTest(llm=accion_llm, frase=frase):
+                    self.assertNotIn(i.interpretar(frase).accion, finales)
+
+    def test_confirmaciones_claras_siguen_funcionando(self):
+        reglas = InterpreteReglas()
+        for frase in ("sí", "vale, perfecto", "me lo quedo", "pues me quedo con este pantalón"):
+            with self.subTest(frase=frase):
+                self.assertIs(reglas.interpretar(frase).accion, Accion.CONFIRMAR)
+        self.assertIs(reglas.interpretar("bueno, hasta luego entonces").accion, Accion.SALIR)
+
+        # Empezar afirmando no basta a las reglas, pero sí respalda al LLM
+        i = InterpreteLLM(cliente=ClienteFalso(respuesta_llm(accion="confirmar")))
+        for frase in ("Sí, esa me gusta bastante", "vale, esa está muy bien"):
+            with self.subTest(frase=frase):
+                self.assertIs(reglas.interpretar(frase).accion, Accion.DESCONOCIDA)
+                self.assertIs(i.interpretar(frase).accion, Accion.CONFIRMAR)
+
+    def test_combinacion_de_reglas_y_llm(self):
+        casos = (
+            # Las reglas ya son estrictas con salir: si lo detectan, mandan ellas
+            ("Ya está, quiero salir", respuesta_llm(accion="pedir"), Accion.SALIR),
+            # El LLM ve peticiones donde no las hay: si la frase no habla de ropa, se descarta
+            ("Mañana tengo examen de cálculo", respuesta_llm(accion="pedir"), Accion.DESCONOCIDA),
+            # Describir lo que llevas sin pedir nada es una corrección
+            ("Llevo una camiseta negra", respuesta_llm(accion="pedir"), Accion.CORREGIR),
+            # Una corrección que no dice qué llevas no corrige nada
+            ("Qué parte me recomineds para esta prenda?", respuesta_llm(accion="corregir"), Accion.PEDIR),
+        )
+        for frase, respuesta, esperada in casos:
+            with self.subTest(frase=frase):
+                i = InterpreteLLM(cliente=ClienteFalso(respuesta))
+                self.assertIs(i.interpretar(frase).accion, esperada)
+
+    def test_el_llm_completa_lo_que_no_ven_las_reglas(self):
+        respuesta = respuesta_llm(accion="pedir", zona="inferior", prenda_puesta_tipo="camisa", prenda_puesta_color="blanco")
+        r = InterpreteLLM(cliente=ClienteFalso(respuesta)).interpretar("¿Y con esta camisa blanca qué me pongo abajo?")
+        self.assertIs(r.zona, Zona.INFERIOR)
+        self.assertEqual((r.prenda_puesta_tipo, r.prenda_puesta_color), ("camisa", "blanco"))
+
+    def test_lo_puesto_segun_el_llm_no_se_pide_tambien(self):
+        # Whisper oyó «va a como» en vez de «va con»: sin «con», las reglas pedían una sudadera
+        cliente = ClienteFalso(respuesta_llm(accion="pedir", prenda_puesta_tipo="sudadera"))
+        r = InterpreteLLM(cliente=cliente).interpretar("Que va a como esta sudadera?")
+        self.assertIs(r.accion, Accion.PEDIR)
+        self.assertIsNone(r.tipo)
+        self.assertIsNone(r.zona)
+        self.assertEqual(r.prenda_puesta_tipo, "sudadera")
+
+    def test_lo_puesto_segun_las_reglas_no_lo_pide_el_llm(self):
+        # El LLM tomó la sudadera puesta por la pedida; las reglas la ven tras el «con»
+        respuesta = respuesta_llm(accion="pedir", zona="superior", tipo="sudadera", color="blanco")
+        r = InterpreteLLM(cliente=ClienteFalso(respuesta)).interpretar("¿Qué va con esta sudadera blanca?")
+        self.assertIs(r.accion, Accion.PEDIR)
+        self.assertEqual((r.zona, r.tipo, r.color), (None, None, None))
+        self.assertEqual((r.prenda_puesta_tipo, r.prenda_puesta_color), ("sudadera", "blanco"))
+
+    def test_una_prenda_nombrada_dos_veces_puede_ser_pedida_y_puesta(self):
+        cliente = ClienteFalso(respuesta_llm(accion="pedir", tipo="sudadera", prenda_puesta_tipo="sudadera"))
+        r = InterpreteLLM(cliente=cliente).interpretar("quiero una sudadera para ponerme con esta sudadera")
+        self.assertEqual(r.tipo, "sudadera")
+        self.assertEqual(r.prenda_puesta_tipo, "sudadera")
 
     def test_mientras_carga_el_modelo_usa_las_reglas_sin_esperar(self):
         cliente = ClienteFalso(respuesta_llm(accion="pedir"))

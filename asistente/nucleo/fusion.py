@@ -39,7 +39,7 @@ def evaluar_correccion(
     umbral_vision_gana: float,
     insistencias: int,
 ) -> ResultadoFusion:
-    if obs is None or obs.fuente is Fuente.USUARIO:
+    if obs is None or obs.fuente in (Fuente.USUARIO, Fuente.SUGERENCIA):
         return ResultadoFusion.ACEPTAR_USUARIO
     if not contradice(obs, intencion):
         return ResultadoFusion.SIN_CONFLICTO
@@ -55,8 +55,10 @@ def aplicar_correccion(
     tipo = intencion.prenda_puesta_tipo or (obs.tipo if obs else None)
     if tipo is None:
         return None
-    color = intencion.prenda_puesta_color or (obs.color if obs else None)
     zona = TIPOS.get(tipo, obs.zona if obs else Zona.SUPERIOR)
+
+    # El color de la cámara solo vale para la misma prenda: «llevo un jersey» no hereda el del pantalón
+    color = intencion.prenda_puesta_color or (obs.color if obs and obs.zona is zona else None)
     return ObservacionVisual(zona=zona, tipo=tipo, color=color, confianza=1.0, fuente=Fuente.USUARIO)
 
 

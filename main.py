@@ -4,6 +4,7 @@
     python main.py --consola        # sin ventana, todo por la terminal
     python main.py --sin-tts        # sin voz sintetizada
     python main.py --config otra.yaml
+    python main.py --participante P1   # prueba con usuarios: guarda la sesión en sesiones/
 """
 
 from __future__ import annotations
@@ -76,7 +77,7 @@ def crear_recomendador(config: dict[str, Any], catalogo, carpeta_imagenes, visio
     return RecomendadorReglas(catalogo, puntuador_matiz=puntuador)
 
 
-def construir(config: dict[str, Any], sin_tts: bool = False, consola: bool = False):
+def construir(config: dict[str, Any], sin_tts: bool = False, consola: bool = False, registro=None):
     """Monta la máquina de estados y, si toca, la ventana. Devuelve (máquina, ventana o None)."""
     cfg_catalogo = config.get("catalogo", {})
     cfg_vision = config.get("vision", {})
@@ -112,8 +113,16 @@ def construir(config: dict[str, Any], sin_tts: bool = False, consola: bool = Fal
     else:
         salida, extra = SalidaConsola(motor_tts=motor_tts, carpeta_imagenes=carpeta_imagenes), {}
 
-    # El intérprete con LLM avisa en la conversación cuando el modelo está cargado
+    # En la prueba con usuarios se apunta lo que dice cada uno y lo que responde el asistente
     interprete = crear_interprete(cfg_voz)
+    if registro is not None:
+        from asistente.registro import InterpreteRegistrado, SalidaRegistrada
+
+        entrada = (lambda: ventana.ultima_entrada) if ventana is not None else (lambda: "consola")
+        interprete = InterpreteRegistrado(interprete, registro, entrada)
+        salida = SalidaRegistrada(salida, registro)
+
+    # El intérprete con LLM avisa en la conversación cuando el modelo está cargado
     if hasattr(interprete, "avisar_al_cargar"):
         interprete.avisar_al_cargar(lambda mensaje: salida.aviso(f"[intérprete] {mensaje}"))
 
@@ -140,19 +149,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", help="ruta a un config.yaml alternativo")
     parser.add_argument("--sin-tts", action="store_true", help="no leer las respuestas en voz alta")
     parser.add_argument("--consola", action="store_true", help="usar la terminal en vez de la ventana")
+    parser.add_argument("--participante", help="código del participante (P1, P2...) para registrar la sesión")
     args = parser.parse_args(argv)
 
     # Que un carácter no representable en la consola no tumbe el programa
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
 
+    registro = None
     try:
         config = cargar_config(args.config)
         logging.basicConfig(
             level=config.get("log_nivel", "WARNING"),
             format="%(levelname)s %(name)s: %(message)s",
         )
-        maquina, ventana = construir(config, sin_tts=args.sin_tts, consola=args.consola)
+        if args.participante:
+            from asistente.registro import RegistroSesion
+
+            registro = RegistroSesion(args.participante, ruta_proyecto("sesiones"), config)
+        maquina, ventana = construir(config, sin_tts=args.sin_tts, consola=args.consola, registro=registro)
         if ventana is not None:
             ventana.ejecutar(maquina)
         else:
@@ -162,6 +177,13 @@ def main(argv: list[str] | None = None) -> int:
     except (FileNotFoundError, ValueError, NotImplementedError, RuntimeError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
+    finally:
+        # Al terminar la sesión de prueba se guarda y se enseña el resumen
+        if registro is not None:
+            resumen = registro.cerrar()
+            print(f"\nSesión guardada en {registro.ruta}")
+            for clave, valor in resumen.items():
+                print(f"  {clave}: {valor}")
     return 0
 
 

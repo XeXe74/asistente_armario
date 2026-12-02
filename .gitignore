@@ -9,6 +9,9 @@ Enunciado del proyecto.pdf
 # Fotos originales antes del alta (ya copiadas a data/imagenes con su id)
 fotos_ropa/
 
+# Registros de la prueba con usuarios: frases de los participantes, no se publican
+sesiones/
+
 # Ficheros del sistema de macOS y Windows
 .DS_Store
 Thumbs.db
