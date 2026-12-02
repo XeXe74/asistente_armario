@@ -154,10 +154,11 @@ Hemos elegido el modelo de 3B frente al de 7B porque responde en torno a 1 s
 frente a 4 s en una GTX 1660 Super, y con las comprobaciones anteriores la
 diferencia de acierto es pequeña.
 
-Para medir el intérprete hay 40 frases en `docs/evaluacion/frases_interprete.json`,
+Para medir el intérprete hay 43 frases en `docs/evaluacion/frases_interprete.json`,
 entre ellas frases reales de las pruebas con erratas y errores de Whisper, y
 `python scripts/evaluar_interprete.py` compara las reglas solas, el LLM solo y
-la combinación. Al principio el LLM solo acertaba 25 de 40 y la combinación 33:
+la combinación. Con el primer conjunto, de 40 frases, el LLM solo acertaba 25 y
+la combinación 33:
 el modelo veía peticiones en casi cualquier frase (mañana tengo examen) y a
 veces tomaba por despedidas frases que no tenían nada que ver con la ropa. Los
 ejemplos tenían la culpa en parte, porque el único con llevo era una petición
@@ -169,7 +170,9 @@ acción. Además, la combinación sigue ahora este orden:
 3. Si las reglas ven una corrección (llevo una camiseta negra) y no hay verbo de petición, mandan las reglas.
 4. Si las reglas ven restricciones o un verbo de petición, mandan en la acción y el LLM rellena lo que falte.
 
-Con eso el LLM solo llega a 32 de 40 y la combinación a 40 de 40, pero esa
+Además añadimos tres frases más, dos de ellas sacadas de los fallos de las
+pruebas con usuarios, hasta llegar a 43. Sobre esas 43, el LLM solo acierta 32
+y la combinación, todas, pero esa
 cifra es optimista porque ajustamos el sistema con esas mismas frases. Por eso
 escribimos después 15 frases nuevas (`frases_interprete_nuevas.json`) y las medimos
 una sola vez: la combinación acertó 12 de 15, el 80 %. Corregimos los tres fallos
